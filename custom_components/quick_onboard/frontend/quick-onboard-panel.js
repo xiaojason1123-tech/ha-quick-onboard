@@ -1,1669 +1,47 @@
 /**
- * Quick Onboard — Zero-dependency native Home Assistant Custom Panel
- * Rapid zero-token hardware onboarding, identification, naming, tagging,
- * Assist exposure control, Always-On Relay Guard, and YAML inventory export.
- *
- * MIT License — 100% generic, reads live HA registries via WebSocket API.
+ * Quick Onboard v0.2.0 — Zero-dependency native Home Assistant Custom Panel
+ * Modular ES Module orchestrator:
+ * - Refined card-grid UI with device category badges, live/health indicators & scroll preservation
+ * - Room Walk Mode, Multi-Select Batch Workbench, and Layered Focused Editor
+ * - Hybrid Intelligence: Zero-token local engine (PatternMemory + pinyin fallback) + opt-in HA AI Agent Diff
+ * - Smart Health Audit + One-Click Fix, Session Undo, Area/Floor Grouping & Management, YAML Bidirectional Sync
  */
 
-const PANEL_VERSION = "0.1.0";
-
-const VIRTUAL_INTEGRATIONS = new Set([
-  "hassio",
-  "supervisor",
-  "mobile_app",
-  "sun",
-  "met",
-  "backup",
-  "quick_onboard",
-  "homeassistant",
-  "radio_browser",
-  "shopping_list",
-  "local_todo",
-  "default_config",
-  "analytics",
-  "hacs",
-  "cloud",
-  "person",
-  "zone",
-  "ibeacon",
-  "bluetooth",
-  "dhcp",
-  "ssdp",
-  "zeroconf",
-]);
-
-const GENERIC_NAME_PATTERNS = [
-  /^lightbulb(\s*\d*)?$/i,
-  /^dimmer(\s*\d*)?$/i,
-  /^wall\s*switch(\s*\d*)?$/i,
-  /^smart\s*(switch|plug|outlet|bulb|lamp|curtain|light)(\s*\d*)?$/i,
-  /^curtain(\s*\d*)?$/i,
-  /^blind(\s*\d*)?$/i,
-  /^heater(\s*\d*)?$/i,
-  /^button(\s*\d*)?$/i,
-  /^cube(\s*\d*)?$/i,
-  /^switch(\s*\d*)?$/i,
-  /^sensor(\s*\d*)?$/i,
-  /^outlet(\s*\d*)?$/i,
-  /^plug(\s*\d*)?$/i,
-  /^fan(\s*\d*)?$/i,
-  /^lamp(\s*\d*)?$/i,
-  /^socket(\s*\d*)?$/i,
-  /^relay(\s*\d*)?$/i,
-  /^thermostat(\s*\d*)?$/i,
-  /^wireless\s*(mini\s*)?(switch|button)(\s*\d*)?$/i,
-  /^aqara[\s_-]/i,
-  /^lumi[\s._-]/i,
-  /^mi[\s_-](light|switch|plug|sensor)/i,
-  /^tuya[\s_-]/i,
-  /^zigbee[\s_-]/i,
-  /^matter[\s_-]/i,
-  /^0x[0-9a-f]{6,}$/i,
-  /^[a-z]{1,4}\d{2,5}(-[0-9a-f]{4,})?$/i,
-];
-
-const ALWAYS_ON_LABEL_RE =
-  /(常供电|勿关|常通电|保护|防误关|always[_\s-]?on|keep[_\s-]?on|relay[_\s-]?guard|do[_\s-]?not[_\s-]?turn[_\s-]?off|chang_gong_dian)/i;
-
-const AUTO_OFF_LABEL_RE =
-  /(离家|睡眠|全关|必关|away[_\s-]?off|sleep[_\s-]?off|auto[_\s-]?off|turn[_\s-]?off|chi_jia_bi_guan|shui_mian_bi_guan)/i;
-
-const HA_COLOR_MAP = {
-  red: "#dc2626",
-  pink: "#db2777",
-  purple: "#7c3aed",
-  "deep-purple": "#6d28d9",
-  indigo: "#4f46e5",
-  blue: "#2563eb",
-  "light-blue": "#0284c7",
-  cyan: "#0891b2",
-  teal: "#0d9488",
-  green: "#16a34a",
-  "light-green": "#65a30d",
-  lime: "#84cc16",
-  yellow: "#ca8a04",
-  amber: "#d97706",
-  orange: "#ea580c",
-  "deep-orange": "#e11d48",
-  brown: "#78716c",
-  grey: "#64748b",
-  "blue-grey": "#475569",
-  primary: "var(--primary-color, #0284c7)",
-  accent: "var(--accent-color, #d97706)",
-};
-
-const LABEL_COLOR_CHOICES = [
-  "red",
-  "orange",
-  "amber",
-  "green",
-  "teal",
-  "cyan",
-  "blue",
-  "indigo",
-  "purple",
-  "pink",
-  "brown",
-  "blue-grey",
-];
-
-// Crisp inline monochrome SVG icon set (16px viewBox)
-const ICONS = {
-  menu: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>`,
-  bolt: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg>`,
-  radio: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.48M7.76 16.24a6 6 0 0 1 0-8.48M19.07 4.93a10 10 0 0 1 0 14.14M4.93 19.07a10 10 0 0 1 0-14.14"/></svg>`,
-  plus: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`,
-  download: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>`,
-  refresh: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>`,
-  search: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`,
-  sliders: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg>`,
-  edit: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
-  bell: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0"/></svg>`,
-  cover: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M12 10v10"/></svg>`,
-  warn: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4M12 17h.01"/></svg>`,
-  shield: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
-  lock: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`,
-  unlock: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>`,
-  mic: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 19v3M8 22h8"/></svg>`,
-  eyeOff: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a21.77 21.77 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a21.7 21.7 0 0 1-2.16 3.19M1 1l22 22"/></svg>`,
-  copy: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
-  close: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>`,
-  room: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>`,
-  tag: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><circle cx="7" cy="7" r="1.5"/></svg>`,
-};
-
-function icon(name, cls = "qo-ic") {
-  return `<span class="${cls}" aria-hidden="true">${ICONS[name] || ""}</span>`;
-}
-
-// General-purpose bilingual smart-home term dictionary for clean ASCII entity_id suggestions.
-const SEMANTIC_DICT = [
-  ["阳台卧室", "balcony_bedroom"],
-  ["主卫生间", "master_bathroom"],
-  ["客卫生间", "guest_bathroom"],
-  ["无线开关", "wireless_switch"],
-  ["智能门锁", "smart_lock"],
-  ["扫地机器人", "vacuum"],
-  ["洗碗机", "dishwasher"],
-  ["洗衣机", "washer"],
-  ["烘干机", "dryer"],
-  ["热水器", "water_heater"],
-  ["吸顶灯", "ceiling_light"],
-  ["镜前灯", "mirror_light"],
-  ["背景墙", "feature_wall"],
-  ["电视墙", "tv_wall"],
-  ["衣帽间", "closet"],
-  ["卫生间", "bathroom"],
-  ["储藏室", "storage"],
-  ["儿童房", "kids_room"],
-  ["洗衣房", "laundry"],
-  ["影音室", "media_room"],
-  ["地下室", "basement"],
-  ["办公室", "office"],
-  ["温湿度", "climate_sensor"],
-  ["扫地机", "vacuum"],
-  ["落地灯", "floor_lamp"],
-  ["吊柜", "cabinet"],
-  ["客卫", "bathroom"],
-  ["主卫", "master_bathroom"],
-  ["主卧", "master_bedroom"],
-  ["次卧", "second_bedroom"],
-  ["客卧", "guest_room"],
-  ["卧室", "bedroom"],
-  ["客厅", "living_room"],
-  ["餐厅", "dining_room"],
-  ["厨房", "kitchen"],
-  ["书房", "study"],
-  ["阳台", "balcony"],
-  ["门厅", "entryway"],
-  ["玄关", "entryway"],
-  ["入户", "entryway"],
-  ["过厅", "foyer"],
-  ["过道", "hallway"],
-  ["走廊", "hallway"],
-  ["浴室", "bathroom"],
-  ["车库", "garage"],
-  ["花园", "garden"],
-  ["院子", "yard"],
-  ["阁楼", "attic"],
-  ["灯带", "strip"],
-  ["射灯", "spot"],
-  ["筒灯", "downlight"],
-  ["吊灯", "pendant"],
-  ["台灯", "desk_lamp"],
-  ["壁灯", "wall_light"],
-  ["夜灯", "night_light"],
-  ["主灯", "main_light"],
-  ["顶灯", "ceiling_light"],
-  ["吊顶", "ceiling"],
-  ["照明", "light"],
-  ["灯光", "light"],
-  ["浴霸", "heater"],
-  ["暖风", "heater"],
-  ["换气", "exhaust"],
-  ["排风", "exhaust"],
-  ["空调", "ac"],
-  ["新风", "fresh_air"],
-  ["地暖", "floor_heating"],
-  ["窗帘", "curtain"],
-  ["纱帘", "sheer"],
-  ["布帘", "drape"],
-  ["卷帘", "blind"],
-  ["魔方", "cube"],
-  ["开关", "switch"],
-  ["继电器", "relay"],
-  ["按钮", "button"],
-  ["按键", "button"],
-  ["门磁", "door_sensor"],
-  ["窗磁", "window_sensor"],
-  ["人体", "motion"],
-  ["人在", "presence"],
-  ["存在", "presence"],
-  ["传感器", "sensor"],
-  ["温度", "temperature"],
-  ["湿度", "humidity"],
-  ["光照", "illuminance"],
-  ["水浸", "leak_sensor"],
-  ["烟雾", "smoke_sensor"],
-  ["燃气", "gas_sensor"],
-  ["插座", "plug"],
-  ["网关", "hub"],
-  ["门锁", "lock"],
-  ["冰箱", "fridge"],
-  ["电视", "tv"],
-  ["音箱", "speaker"],
-  ["沙发", "sofa"],
-  ["床头", "bedside"],
-  ["餐桌", "dining_table"],
-  ["书桌", "desk"],
-  ["吧台", "bar"],
-  ["橱柜", "cabinet"],
-  ["衣柜", "wardrobe"],
-  ["鞋柜", "shoe_cabinet"],
-  ["电池", "battery"],
-  ["电量", "battery"],
-  ["功率", "power"],
-  ["能耗", "energy"],
-  ["通道", "ch"],
-  ["左键", "left"],
-  ["中键", "center"],
-  ["右键", "right"],
-  ["识别", "identify"],
-  ["侧面", "side"],
-  ["风扇", "fan"],
-  ["灯", "light"],
-  ["左", "left"],
-  ["中", "center"],
-  ["右", "right"],
-  ["上", "top"],
-  ["下", "bottom"],
-  ["前", "front"],
-  ["后", "back"],
-  ["一", "1"],
-  ["二", "2"],
-  ["三", "3"],
-  ["四", "4"],
-  ["五", "5"],
-  ["六", "6"],
-  ["七", "7"],
-  ["八", "8"],
-  ["九", "9"],
-].sort((a, b) => b[0].length - a[0].length);
-
-const DOMAIN_NAMES = {
-  zh: {
-    light: "灯具",
-    switch: "开关",
-    cover: "窗帘",
-    climate: "温控",
-    fan: "风扇",
-    button: "按键",
-    event: "事件",
-    sensor: "传感",
-    binary_sensor: "二元传感",
-    lock: "门锁",
-    vacuum: "扫地机",
-    media_player: "影音",
-    camera: "摄像",
-    alarm_control_panel: "安防",
-    number: "数值",
-    select: "选项",
-  },
-  en: {
-    light: "Light",
-    switch: "Switch",
-    cover: "Cover",
-    climate: "Climate",
-    fan: "Fan",
-    button: "Button",
-    event: "Event",
-    sensor: "Sensor",
-    binary_sensor: "Binary",
-    lock: "Lock",
-    vacuum: "Vacuum",
-    media_player: "Media",
-    camera: "Camera",
-    alarm_control_panel: "Alarm",
-    number: "Number",
-    select: "Select",
-  },
-};
-
-const I18N = {
-  zh: {
-    appTitle: "设备快录",
-    liveListen: "实时监听",
-    liveListening: "监听中",
-    liveHint: "实时监听已开启 — 按无线开关、翻魔方或触发传感器将立即置顶",
-    editNow: "去编辑",
-    clearLive: "清空",
-    newArea: "新建房间",
-    newLabel: "新建标签",
-    exportYaml: "导出",
-    refresh: "刷新",
-    progressShort: (done, total) => `${done} / ${total}`,
-    progressLabel: (done, total, todo) => `已整理 ${done} / ${total}，剩余 ${todo} 台`,
-    activeFlashBanner: (n) => `正在试探 ${n} 个实体，稍后自动复原`,
-    restoreAll: "立即复原",
-    tabNeeds: "待整理",
-    tabDone: "已整理",
-    tabAll: "全部",
-    searchPlaceholder: "搜索设备、型号、房间或实体 ID",
-    filtersBtn: "筛选",
-    allIntegrations: "全部集成 / 网关",
-    allModels: "全部型号",
-    groupByModel: "按型号分组",
-    hideVirtual: "隐藏虚拟设备",
-    unassignedArea: "未分房",
-    edit: "编辑",
-    flashLight: (s) => `亮 ${s}s`,
-    flashing: "复原",
-    jogCover: "微动",
-    identify: "识别",
-    testSwitch: "试切 2s",
-    noDevices: "当前筛选条件下没有设备",
-    loading: "正在读取 Home Assistant 注册表…",
-    loadError: "读取注册表失败",
-    editorRoom: "归属房间",
-    editorDevice: "设备信息",
-    deviceNameLabel: "设备名称",
-    deviceNamePlaceholder: "例如：书房吊柜灯带 / 客厅射灯1",
-    prependAreaBtn: "加房间前缀",
-    deviceLabelsLabel: "设备标签",
-    editorEntities: "实体配置",
-    strategySmart: "智能英文",
-    strategyKeep: "保留原 ID",
-    strategyManual: "手动",
-    lockedBanner: "已整理设备：为防自动化和仪表盘断链，entity_id 已默认锁定",
-    unlockBtn: "解锁修改",
-    autoHideIdentify: "保存时自动隐藏 Identify 识别按钮",
-    singlePrimaryHint: "单功能主实体：名称留空即可继承设备名，避免重复后缀",
-    entityNameLabel: "实体名称",
-    entityNamePlaceholderSingle: "留空 = 继承设备名",
-    entityNamePlaceholderMulti: "简洁角色名，如：照明 / 暖风 / 左键",
-    entityIdLabel: "entity_id",
-    aliasesLabel: "口语别名（逗号分隔）",
-    aliasesPlaceholder: "如：书房灯带, 吊柜灯带",
-    assistExpose: "Assist 语音/AI",
-    hiddenToggle: "隐藏实体",
-    alwaysOnGuard: "常供电保护",
-    alwaysOnApplied: "已设为常供电保护：隐藏 + 关闭 Assist + 自动打标",
-    alwaysOnNoLabel: "已隐藏并关闭 Assist（尚未建「常供电」标签，可点击新建标签补充）",
-    showDisabled: (n) => `查看已停用实体 (${n})`,
-    hideDisabled: "收起已停用实体",
-    cancel: "取消",
-    save: "保存",
-    saveNext: "保存并下一台",
-    saveFlashNext: "保存并闪下一盏",
-    saving: "保存中…",
-    savedToast: "已保存到 Home Assistant",
-    saveErrorToast: "保存失败",
-    noNextDevice: "当前列表已全部整理完毕",
-    noNextLight: "当前列表已无下一盏待整理灯具",
-    confirmSwitchTitle: "开关断电安全确认",
-    confirmSwitchBody: (name, eid) =>
-      `即将临时翻转「${name}」（${eid}）并在 2 秒后自动复原。\n\n请确认该回路未连接路由器、NAS、网关或常供电智能灯，避免误断电。`,
-    confirmSwitchOk: "确认安全，试切 2 秒",
-    confirmUnlockTitle: "解锁修改 entity_id？",
-    confirmUnlockBody:
-      "该设备此前已完成整理。修改 entity_id 不会自动同步更新现有自动化、脚本或仪表盘引用。\n\n确定解锁修改吗？",
-    confirmUnlockOk: "确认解锁",
-    createAreaTitle: "新建房间",
-    areaNameLabel: "房间名称 *",
-    areaNamePlaceholder: "例如：书房 / Living Room",
-    areaIconLabel: "MDI 图标（可选）",
-    areaAliasesLabel: "口语别名（逗号分隔，可选）",
-    areaLabelsLabel: "区域标签（可选）",
-    createBtn: "创建",
-    areaCreated: "房间已创建",
-    createLabelTitle: "新建标签",
-    labelNameLabel: "标签名称 *",
-    labelNamePlaceholder: "例如：常供电勿关 / 离家必关",
-    labelColorLabel: "标签颜色",
-    labelIconLabel: "MDI 图标（可选）",
-    labelDescLabel: "备注说明（可选）",
-    labelCreated: "标签已创建",
-    exportTitle: "导出 devices.yaml",
-    exportScopeAll: "当前可见设备",
-    exportScopeDone: "仅已整理设备",
-    copyYaml: "复制 YAML",
-    downloadYaml: "下载文件",
-    copiedToast: "已复制到剪贴板",
-    copyFailedToast: "复制失败，请手动选择复制",
-    identifySent: "已发送 Identify 识别信号",
-    coverJogged: "窗帘已微动，4 秒后自动复原",
-    coverOpenStop: "位置未知：已短动 2.5 秒并停止",
-    lightFlashing: (s) => `已点亮/闪烁，${s} 秒后复原`,
-    lightRestored: "已复原设备状态",
-    switchTested: "已安全试切，2 秒后复原",
-    unknownModel: "未标注型号",
-    unknownIntegration: "其他集成",
-    requiredField: "请填写必填项",
-  },
-  en: {
-    appTitle: "Quick Onboard",
-    liveListen: "Live Catch",
-    liveListening: "Listening",
-    liveHint: "Live Catch active — press a wireless button, flip a cube, or trigger a sensor to pin it here",
-    editNow: "Edit",
-    clearLive: "Clear",
-    newArea: "New Area",
-    newLabel: "New Label",
-    exportYaml: "Export",
-    refresh: "Refresh",
-    progressShort: (done, total) => `${done} / ${total}`,
-    progressLabel: (done, total, todo) => `${done} of ${total} organized · ${todo} remaining`,
-    activeFlashBanner: (n) => `Testing ${n} entity(ies) — auto-restoring shortly`,
-    restoreAll: "Restore All",
-    tabNeeds: "Needs Setup",
-    tabDone: "Organized",
-    tabAll: "All",
-    searchPlaceholder: "Search device, model, area, or entity_id",
-    filtersBtn: "Filters",
-    allIntegrations: "All Integrations / Hubs",
-    allModels: "All Models",
-    groupByModel: "Group by Model",
-    hideVirtual: "Hide virtual",
-    unassignedArea: "No Area",
-    edit: "Edit",
-    flashLight: (s) => `Flash ${s}s`,
-    flashing: "Restore",
-    jogCover: "Jog",
-    identify: "Identify",
-    testSwitch: "Test 2s",
-    noDevices: "No devices match your filters",
-    loading: "Loading Home Assistant registries…",
-    loadError: "Failed to load registries",
-    editorRoom: "Area",
-    editorDevice: "Device",
-    deviceNameLabel: "Device Name",
-    deviceNamePlaceholder: "e.g., Study Cabinet Strip / Living Room Spot 1",
-    prependAreaBtn: "Prefix Area",
-    deviceLabelsLabel: "Device Labels",
-    editorEntities: "Entities",
-    strategySmart: "Smart Slug",
-    strategyKeep: "Keep ID",
-    strategyManual: "Manual",
-    lockedBanner: "Organized device: entity_id locked to prevent breaking automations or dashboards",
-    unlockBtn: "Unlock",
-    autoHideIdentify: "Auto-hide Identify button(s) on save",
-    singlePrimaryHint: "Single primary entity: leave name blank to inherit device name cleanly",
-    entityNameLabel: "Entity Name",
-    entityNamePlaceholderSingle: "Blank = inherit device name",
-    entityNamePlaceholderMulti: "Short role, e.g., Light / Heater / Left",
-    entityIdLabel: "entity_id",
-    aliasesLabel: "Voice Aliases (comma-separated)",
-    aliasesPlaceholder: "e.g., Study Strip, Desk Light",
-    assistExpose: "Assist Voice/AI",
-    hiddenToggle: "Hidden",
-    alwaysOnGuard: "Always-On Guard",
-    alwaysOnApplied: "Applied: Hidden + Assist OFF + protection label matched",
-    alwaysOnNoLabel: "Hidden & Assist OFF (create an 'Always-On' label anytime via New Label)",
-    showDisabled: (n) => `Show disabled entities (${n})`,
-    hideDisabled: "Hide disabled entities",
-    cancel: "Cancel",
-    save: "Save",
-    saveNext: "Save & Next",
-    saveFlashNext: "Save & Flash Next",
-    saving: "Saving…",
-    savedToast: "Saved to Home Assistant",
-    saveErrorToast: "Save failed",
-    noNextDevice: "All devices in current list are organized",
-    noNextLight: "No more unorganized lights in current list",
-    confirmSwitchTitle: "Power Cut Safety Check",
-    confirmSwitchBody: (name, eid) =>
-      `About to toggle "${name}" (${eid}) and restore it after 2 seconds.\n\nConfirm this circuit is NOT powering a router, NAS, hub, or smart light.`,
-    confirmSwitchOk: "Confirmed Safe, Test 2s",
-    confirmUnlockTitle: "Unlock entity_id?",
-    confirmUnlockBody:
-      "This device is already organized. Renaming an entity_id will NOT automatically update existing automations, scripts, or dashboards.\n\nUnlock editing anyway?",
-    confirmUnlockOk: "Unlock Anyway",
-    createAreaTitle: "New Area",
-    areaNameLabel: "Area Name *",
-    areaNamePlaceholder: "e.g., Study / Living Room",
-    areaIconLabel: "MDI Icon (optional)",
-    areaAliasesLabel: "Aliases (comma-separated, optional)",
-    areaLabelsLabel: "Area Labels (optional)",
-    createBtn: "Create",
-    areaCreated: "Area created",
-    createLabelTitle: "New Label",
-    labelNameLabel: "Label Name *",
-    labelNamePlaceholder: "e.g., Always-On Guard / Away Off",
-    labelColorLabel: "Color",
-    labelIconLabel: "MDI Icon (optional)",
-    labelDescLabel: "Description (optional)",
-    labelCreated: "Label created",
-    exportTitle: "Export devices.yaml",
-    exportScopeAll: "Current visible",
-    exportScopeDone: "Organized only",
-    copyYaml: "Copy YAML",
-    downloadYaml: "Download",
-    copiedToast: "Copied to clipboard",
-    copyFailedToast: "Copy failed — please copy manually",
-    identifySent: "Identify signal sent",
-    coverJogged: "Cover jogged — restoring in 4s",
-    coverOpenStop: "Position unknown: nudged 2.5s and stopped",
-    lightFlashing: (s) => `Flashing light — auto-restoring in ${s}s`,
-    lightRestored: "Restored original state",
-    switchTested: "Switch toggled — restoring in 2s",
-    unknownModel: "Unknown Model",
-    unknownIntegration: "Other",
-    requiredField: "Please fill in required fields",
-  },
-};
-
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function getDomain(entityId) {
-  const idx = String(entityId || "").indexOf(".");
-  return idx > 0 ? entityId.slice(0, idx) : "";
-}
-
-function getObjectId(entityId) {
-  const idx = String(entityId || "").indexOf(".");
-  return idx > 0 ? entityId.slice(idx + 1) : String(entityId || "");
-}
-
-function resolveColor(color) {
-  if (!color) return "#64748b";
-  if (color.startsWith("#") || color.startsWith("rgb") || color.startsWith("var(")) {
-    return color;
-  }
-  return HA_COLOR_MAP[color] || "#64748b";
-}
-
-function isIdentifyEntity(entity) {
-  if (!entity) return false;
-  if (getDomain(entity.entity_id) !== "button") return false;
-  const raw = `${entity.entity_id} ${entity.original_name || ""} ${entity.name || ""}`;
-  return /identify/i.test(raw);
-}
-
-function isPrimaryControllable(entity) {
-  if (!entity || entity.disabled_by || isIdentifyEntity(entity)) return false;
-  return [
-    "light",
-    "switch",
-    "cover",
-    "climate",
-    "fan",
-    "lock",
-    "vacuum",
-    "media_player",
-    "event",
-    "binary_sensor",
-    "sensor",
-  ].includes(getDomain(entity.entity_id));
-}
-
-function isGenericDeviceName(name) {
-  const trimmed = String(name || "").trim();
-  if (!trimmed) return true;
-  return GENERIC_NAME_PATTERNS.some((re) => re.test(trimmed));
-}
-
-function transliterateToSlug(text) {
-  let s = String(text || "").trim();
-  if (!s) return "";
-  for (const [cn, en] of SEMANTIC_DICT) {
-    if (s.includes(cn)) s = s.split(cn).join(` ${en} `);
-  }
-  s = s
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/_+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  const parts = s.split("_").filter(Boolean);
-  const deduped = [];
-  for (const p of parts) {
-    if (deduped.length === 0 || deduped[deduped.length - 1] !== p) deduped.push(p);
-  }
-  return deduped.join("_");
-}
-
-function buildSmartEntityId({
-  entity,
-  areaName,
-  deviceName,
-  suffixName,
-  isSinglePrimary,
-  takenIds,
-}) {
-  const domain = getDomain(entity.entity_id);
-  const origObj = getObjectId(entity.entity_id);
-  const areaSlug = transliterateToSlug(areaName);
-  const devSlug = transliterateToSlug(deviceName);
-  const sufSlug = transliterateToSlug(suffixName);
-
-  const tokens = [];
-  const pushTokens = (slug) => {
-    if (!slug) return;
-    for (const part of slug.split("_").filter(Boolean)) {
-      if (tokens[tokens.length - 1] !== part) tokens.push(part);
-    }
-  };
-
-  if (areaSlug && (!devSlug || !devSlug.startsWith(areaSlug))) pushTokens(areaSlug);
-  pushTokens(devSlug);
-
-  if (!isSinglePrimary) {
-    if (sufSlug) {
-      pushTokens(sufSlug);
-    } else {
-      const origHint = transliterateToSlug(entity.original_name || "").replace(
-        /^(lightbulb|dimmer|wall_switch)$/,
-        ""
-      );
-      if (origHint) {
-        pushTokens(origHint);
-      } else {
-        const tailMatch = origObj.match(
-          /(side_\d+|button_\d+|switch_\d+|ch_?\d+|battery|temperature|humidity|illuminance|identify|light|heater|power|energy|\d+)$/i
-        );
-        if (tailMatch) pushTokens(tailMatch[1].toLowerCase());
-        else if (domain === "button" && isIdentifyEntity(entity)) pushTokens("identify");
-      }
-    }
-  } else if (sufSlug) {
-    pushTokens(sufSlug);
-  }
-
-  let base = tokens.join("_");
-  if (!base) {
-    base = origObj.toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "") || "device";
-  }
-
-  let candidate = `${domain}.${base}`;
-  if (candidate !== entity.entity_id && takenIds.has(candidate)) {
-    let idx = 2;
-    while (
-      takenIds.has(`${domain}.${base}_${idx}`) &&
-      `${domain}.${base}_${idx}` !== entity.entity_id
-    ) {
-      idx += 1;
-    }
-    candidate = `${domain}.${base}_${idx}`;
-  }
-  return candidate;
-}
-
-function yamlScalar(val) {
-  if (val === null || val === undefined) return "null";
-  if (typeof val === "boolean" || typeof val === "number") return String(val);
-  const s = String(val);
-  if (
-    s === "" ||
-    /^(true|false|yes|no|on|off|null|~)$/i.test(s) ||
-    /^[-?:,[\]{}#&*!|>'"%@`\s]/.test(s) ||
-    /[:#\n\r\t]/.test(s) ||
-    /\s$/.test(s) ||
-    /^\d+(\.\d+)?$/.test(s)
-  ) {
-    return JSON.stringify(s);
-  }
-  return s;
-}
-
-function yamlInlineList(items) {
-  return `[${items.map((x) => yamlScalar(x)).join(", ")}]`;
-}
-
-const STYLES = `
-:host {
-  display: block;
-  min-height: 100vh;
-  background: var(--primary-background-color, #f4f6f9);
-  color: var(--primary-text-color, #111827);
-  font-family: var(--paper-font-body1_-_font-family, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", Roboto, sans-serif);
-  -webkit-font-smoothing: antialiased;
-  box-sizing: border-box;
-
-  --qo-bg: var(--primary-background-color, #f4f6f9);
-  --qo-surface: var(--card-background-color, #ffffff);
-  --qo-surface-subtle: rgba(127, 137, 154, 0.08);
-  --qo-surface-hover: rgba(127, 137, 154, 0.13);
-  --qo-border: var(--divider-color, rgba(15, 23, 42, 0.08));
-  --qo-primary: var(--primary-color, #0284c7);
-  --qo-primary-soft: rgba(2, 132, 199, 0.12);
-  --qo-text: var(--primary-text-color, #111827);
-  --qo-muted: var(--secondary-text-color, #64748b);
-  --qo-success: var(--success-color, #16a34a);
-  --qo-success-soft: rgba(22, 163, 74, 0.12);
-  --qo-warning: var(--warning-color, #d97706);
-  --qo-warning-soft: rgba(217, 119, 6, 0.13);
-  --qo-error: var(--error-color, #dc2626);
-  --qo-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.03);
-  --qo-shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.24);
-  --qo-radius: 14px;
-}
-
-*, *::before, *::after { box-sizing: border-box; }
-
-.qo-ic {
-  width: 15px;
-  height: 15px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.qo-ic svg { width: 100%; height: 100%; }
-
-.qo-shell {
-  display: flex;
-  flex-direction: column;
-  min-height: 100vh;
-}
-
-/* ---- Clean Top App Bar ---- */
-.qo-header {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  background: var(--app-header-background-color, var(--qo-surface));
-  color: var(--app-header-text-color, var(--qo-text));
-  border-bottom: 1px solid var(--qo-border);
-  backdrop-filter: blur(12px);
-}
-
-.qo-header-inner {
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 10px 18px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.qo-header-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.qo-brand-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  background: var(--qo-primary-soft);
-  color: var(--qo-primary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.qo-brand-icon .qo-ic { width: 17px; height: 17px; }
-
-.qo-title {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-}
-
-.qo-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
-/* ---- Buttons (Clear Visual Hierarchy: Ghost / Tonal / Primary / Warn) ---- */
-.qo-btn {
-  min-height: 36px;
-  padding: 0 12px;
-  border-radius: 10px;
-  border: 1px solid transparent;
-  background: var(--qo-surface-subtle);
-  color: var(--qo-text);
-  font-size: 13px;
-  font-weight: 600;
-  font-family: inherit;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  transition: background 0.15s ease, color 0.15s ease, transform 0.08s ease, border-color 0.15s ease;
-  white-space: nowrap;
-}
-
-.qo-btn:hover:not(:disabled) { background: var(--qo-surface-hover); }
-.qo-btn:active:not(:disabled) { transform: scale(0.98); }
-.qo-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-
-.qo-btn-ghost {
-  background: transparent;
-  color: var(--qo-muted);
-}
-.qo-btn-ghost:hover:not(:disabled) {
-  background: var(--qo-surface-subtle);
-  color: var(--qo-text);
-}
-
-.qo-btn-icon {
-  width: 36px;
-  padding: 0;
-}
-
-.qo-btn-primary {
-  background: var(--qo-primary);
-  color: #ffffff;
-}
-.qo-btn-primary:hover:not(:disabled) { filter: brightness(1.06); background: var(--qo-primary); }
-
-.qo-btn-tonal {
-  background: var(--qo-primary-soft);
-  color: var(--qo-primary);
-}
-.qo-btn-tonal:hover:not(:disabled) { filter: brightness(0.96); background: var(--qo-primary-soft); }
-
-.qo-btn-success {
-  background: var(--qo-success-soft);
-  color: var(--qo-success);
-}
-.qo-btn-success:hover:not(:disabled) { background: rgba(22, 163, 74, 0.2); }
-
-.qo-btn-warn {
-  background: var(--qo-warning-soft);
-  color: var(--qo-warning);
-}
-.qo-btn-warn:hover:not(:disabled) { background: rgba(217, 119, 6, 0.2); }
-
-.qo-btn-danger {
-  background: var(--qo-error);
-  color: #ffffff;
-}
-.qo-btn-danger:hover:not(:disabled) { filter: brightness(1.06); background: var(--qo-error); }
-
-.qo-btn-live-on {
-  background: var(--qo-success-soft);
-  color: var(--qo-success);
-}
-
-.qo-btn-sm {
-  min-height: 32px;
-  padding: 0 10px;
-  font-size: 12.5px;
-  border-radius: 8px;
-}
-
-.qo-pulse {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--qo-success);
-  animation: qoPulse 1.5s infinite;
-}
-@keyframes qoPulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.35; transform: scale(1.4); }
-}
-
-/* ---- Main Workspace ---- */
-.qo-main {
-  width: 100%;
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 18px 18px 56px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-/* ---- Slim Banners (Active Flash / Live Catch) ---- */
-.qo-banner {
-  border-radius: var(--qo-radius);
-  padding: 12px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.qo-banner-warn {
-  background: var(--qo-warning-soft);
-  color: var(--qo-warning);
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.qo-banner-live {
-  background: var(--qo-success-soft);
-  color: var(--qo-success);
-}
-
-.qo-live-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.qo-live-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.qo-live-item {
-  background: var(--qo-surface);
-  color: var(--qo-text);
-  border-radius: 10px;
-  padding: 10px 14px;
-  box-shadow: var(--qo-shadow);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.qo-live-name {
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.qo-live-sub {
-  font-size: 12px;
-  color: var(--qo-muted);
-  margin-top: 2px;
-}
-
-/* ---- Unified Overview & Control Bar ---- */
-.qo-controls {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.qo-overview-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-
-.qo-tabs {
-  display: inline-flex;
-  padding: 3px;
-  border-radius: 12px;
-  background: var(--qo-surface-subtle);
-  gap: 2px;
-}
-
-.qo-tab {
-  min-height: 34px;
-  padding: 0 14px;
-  border-radius: 9px;
-  border: none;
-  background: transparent;
-  color: var(--qo-muted);
-  font-size: 13px;
-  font-weight: 600;
-  font-family: inherit;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.qo-tab.active {
-  background: var(--qo-surface);
-  color: var(--qo-text);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-}
-
-.qo-tab-num {
-  font-size: 11.5px;
-  font-weight: 600;
-  opacity: 0.7;
-}
-
-.qo-progress-inline {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 220px;
-  flex: 0 1 320px;
-}
-
-.qo-progress-text {
-  font-size: 12.5px;
-  color: var(--qo-muted);
-  white-space: nowrap;
-}
-
-.qo-progress-track {
-  flex: 1;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--qo-surface-subtle);
-  overflow: hidden;
-  min-width: 80px;
-}
-
-.qo-progress-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: var(--qo-primary);
-  transition: width 0.3s ease;
-}
-
-.qo-toolbar-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.qo-search-wrap {
-  position: relative;
-  flex: 1 1 240px;
-  min-width: 180px;
-}
-
-.qo-search-wrap .qo-ic {
-  position: absolute;
-  left: 12px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--qo-muted);
-  pointer-events: none;
-}
-
-.qo-input, .qo-select {
-  min-height: 40px;
-  padding: 0 12px;
-  border-radius: 10px;
-  border: 1px solid var(--qo-border);
-  background: var(--qo-surface);
-  color: var(--qo-text);
-  font-size: 14px;
-  font-family: inherit;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.qo-search-input {
-  width: 100%;
-  padding-left: 36px;
-}
-
-.qo-input:focus, .qo-select:focus {
-  outline: none;
-  border-color: var(--qo-primary);
-  box-shadow: 0 0 0 3px var(--qo-primary-soft);
-}
-
-.qo-input:disabled {
-  opacity: 0.6;
-  background: var(--qo-surface-subtle);
-  cursor: not-allowed;
-}
-
-.qo-select {
-  max-width: 220px;
-  cursor: pointer;
-}
-
-.qo-filter-extras {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-/* ---- Sleek iOS/HA Toggle Switch ---- */
-.qo-switch-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--qo-text);
-  cursor: pointer;
-  user-select: none;
-  min-height: 34px;
-}
-
-.qo-switch-label.muted { color: var(--qo-muted); font-size: 12.5px; }
-
-.qo-switch {
-  position: relative;
-  width: 36px;
-  height: 20px;
-  flex-shrink: 0;
-}
-
-.qo-switch input {
-  opacity: 0;
-  width: 0;
-  height: 0;
-  position: absolute;
-}
-
-.qo-switch-track {
-  position: absolute;
-  inset: 0;
-  border-radius: 999px;
-  background: rgba(127, 137, 154, 0.34);
-  transition: background 0.18s ease;
-}
-
-.qo-switch-track::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
-  transition: transform 0.18s ease;
-}
-
-.qo-switch input:checked + .qo-switch-track {
-  background: var(--qo-primary);
-}
-
-.qo-switch input:checked + .qo-switch-track::after {
-  transform: translateX(16px);
-}
-
-.qo-switch input:disabled + .qo-switch-track {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-/* ---- Device Grid & Minimalist Cards ---- */
-.qo-group-title {
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--qo-muted);
-  letter-spacing: 0.02em;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 2px 4px;
-  margin-top: 6px;
-}
-
-.qo-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
-  gap: 12px;
-}
-
-.qo-card {
-  background: var(--qo-surface);
-  border: 1px solid var(--qo-border);
-  border-radius: var(--qo-radius);
-  padding: 15px 16px;
-  box-shadow: var(--qo-shadow);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  transition: transform 0.12s ease, box-shadow 0.15s ease, border-color 0.15s ease;
-}
-
-.qo-card:hover {
-  border-color: rgba(2, 132, 199, 0.32);
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.07);
-}
-
-.qo-card-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-  cursor: pointer;
-}
-
-.qo-card-title-group {
-  min-width: 0;
-  flex: 1;
-}
-
-.qo-card-name {
-  font-size: 15.5px;
-  font-weight: 650;
-  line-height: 1.35;
-  color: var(--qo-text);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  word-break: break-word;
-}
-
-.qo-status-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-.qo-status-dot.todo { background: var(--qo-warning); }
-.qo-status-dot.done { background: var(--qo-success); }
-
-.qo-card-meta {
-  margin-top: 4px;
-  font-size: 12.5px;
-  color: var(--qo-muted);
-  line-height: 1.4;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.qo-area-tag {
-  flex-shrink: 0;
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  background: var(--qo-primary-soft);
-  color: var(--qo-primary);
-}
-
-.qo-area-tag.empty {
-  background: var(--qo-surface-subtle);
-  color: var(--qo-muted);
-  font-weight: 500;
-}
-
-.qo-tags-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.qo-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 550;
-  background: var(--qo-surface-subtle);
-  color: var(--qo-text);
-  border: 1px solid transparent;
-}
-
-.qo-tag-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.qo-tag-btn {
-  min-height: 32px;
-  padding: 0 11px;
-  font-size: 12.5px;
-  cursor: pointer;
-  background: var(--qo-surface);
-  border: 1px solid var(--qo-border);
-  color: var(--qo-text);
-  font-family: inherit;
-  transition: all 0.14s ease;
-}
-
-.qo-tag-btn:hover { border-color: var(--qo-primary); }
-.qo-tag-btn.selected {
-  color: #ffffff;
-  border-color: transparent;
-}
-.qo-tag-btn.selected .qo-tag-dot { background: #ffffff !important; }
-
-.qo-card-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: auto;
-  padding-top: 8px;
-  border-top: 1px solid var(--qo-border);
-}
-
-.qo-card-quick {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-/* ---- Modal & Focused Editor Sheet ---- */
-.qo-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  background: rgba(15, 23, 42, 0.48);
-  backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-}
-
-.qo-sheet {
-  width: 100%;
-  max-width: 780px;
-  max-height: 90vh;
-  background: var(--qo-surface);
-  border-radius: 18px;
-  box-shadow: var(--qo-shadow-lg);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.qo-sheet-sm { max-width: 440px; }
-
-.qo-sheet-header {
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--qo-border);
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.qo-sheet-title {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 700;
-  line-height: 1.3;
-}
-
-.qo-sheet-sub {
-  margin-top: 3px;
-  font-size: 12.5px;
-  color: var(--qo-muted);
-}
-
-.qo-sheet-body {
-  padding: 18px 20px;
-  overflow-y: auto;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-}
-
-.qo-sheet-footer {
-  padding: 14px 20px;
-  border-top: 1px solid var(--qo-border);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.qo-footer-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-left: auto;
-}
-
-.qo-section {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.qo-section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.qo-section-title {
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--qo-muted);
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-}
-
-.qo-area-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-}
-
-.qo-area-pill {
-  min-height: 36px;
-  padding: 0 13px;
-  border-radius: 10px;
-  border: 1px solid var(--qo-border);
-  background: var(--qo-surface);
-  color: var(--qo-text);
-  font-size: 13.5px;
-  font-weight: 550;
-  font-family: inherit;
-  cursor: pointer;
-  transition: all 0.14s ease;
-}
-
-.qo-area-pill:hover { border-color: var(--qo-primary); }
-.qo-area-pill.selected {
-  background: var(--qo-primary);
-  border-color: var(--qo-primary);
-  color: #ffffff;
-}
-
-.qo-field {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.qo-field-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-.qo-field-row .qo-input { flex: 1; min-width: 0; }
-
-.qo-label {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--qo-muted);
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.qo-segmented {
-  display: inline-flex;
-  padding: 2px;
-  border-radius: 9px;
-  background: var(--qo-surface-subtle);
-}
-
-.qo-seg-btn {
-  min-height: 28px;
-  padding: 0 10px;
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--qo-muted);
-  font-size: 12px;
-  font-weight: 600;
-  font-family: inherit;
-  cursor: pointer;
-}
-
-.qo-seg-btn.active {
-  background: var(--qo-surface);
-  color: var(--qo-text);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
-}
-
-.qo-callout {
-  border-radius: 10px;
-  padding: 10px 12px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  font-size: 12.5px;
-  line-height: 1.45;
-  background: var(--qo-warning-soft);
-  color: var(--qo-warning);
-  font-weight: 550;
-}
-
-.qo-hint {
-  font-size: 12.5px;
-  color: var(--qo-muted);
-  line-height: 1.45;
-}
-
-/* ---- Entity Cards Inside Editor ---- */
-.qo-entity-card {
-  border-radius: 12px;
-  padding: 14px;
-  background: var(--qo-surface-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.qo-entity-card.is-hidden {
-  opacity: 0.65;
-}
-
-.qo-entity-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.qo-entity-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.qo-domain-pill {
-  padding: 2px 8px;
-  border-radius: 6px;
-  font-size: 11.5px;
-  font-weight: 700;
-  background: var(--qo-surface);
-  color: var(--qo-text);
-}
-
-.qo-state-pill {
-  font-size: 12px;
-  color: var(--qo-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-
-.qo-entity-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 10px;
-}
-
-.qo-entity-toggles {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  flex-wrap: wrap;
-}
-
-.qo-color-swatches {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.qo-swatch {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: 2px solid transparent;
-  cursor: pointer;
-  transition: transform 0.12s ease;
-}
-
-.qo-swatch.selected {
-  box-shadow: 0 0 0 2px var(--qo-surface), 0 0 0 4px var(--qo-text);
-  transform: scale(1.06);
-}
-
-.qo-pre {
-  background: var(--qo-surface-subtle);
-  border-radius: 12px;
-  padding: 14px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12px;
-  line-height: 1.55;
-  overflow: auto;
-  max-height: 52vh;
-  margin: 0;
-  white-space: pre;
-}
-
-.qo-empty {
-  text-align: center;
-  padding: 56px 20px;
-  color: var(--qo-muted);
-  font-size: 14px;
-  background: var(--qo-surface);
-  border-radius: var(--qo-radius);
-  border: 1px dashed var(--qo-border);
-}
-
-.qo-toast-wrap {
-  position: fixed;
-  bottom: 20px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 200;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  pointer-events: none;
-  max-width: calc(100vw - 28px);
-}
-
-.qo-toast {
-  background: #111827;
-  color: #f9fafb;
-  padding: 10px 16px;
-  border-radius: 12px;
-  font-size: 13px;
-  font-weight: 550;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
-}
-.qo-toast.error { background: var(--qo-error); }
-.qo-toast.success { background: #15803d; }
-.qo-toast.warn { background: #b45309; }
-
-@media (max-width: 640px) {
-  .qo-header-inner { padding: 8px 12px; }
-  .qo-main { padding: 12px 12px 48px; gap: 12px; }
-  .qo-grid { grid-template-columns: 1fr; }
-  .qo-select { max-width: 100%; flex: 1 1 140px; }
-  .qo-progress-inline { width: 100%; flex: 1 1 100%; }
-  .qo-backdrop { padding: 0; align-items: flex-end; }
-  .qo-sheet { max-width: 100%; max-height: 94vh; border-radius: 18px 18px 0 0; }
-  .qo-sheet-header, .qo-sheet-body, .qo-sheet-footer { padding-left: 14px; padding-right: 14px; }
-  .qo-footer-right { width: 100%; }
-  .qo-footer-right .qo-btn { flex: 1 1 auto; }
-}
-`;
+import {
+  ALWAYS_ON_LABEL_RE,
+  AUTO_OFF_LABEL_RE,
+  LABEL_COLOR_CHOICES,
+  VIRTUAL_INTEGRATIONS,
+  escapeHtml,
+  getDeviceCategory,
+  getDomain,
+  icon,
+  isGenericDeviceName,
+  isIdentifyEntity,
+  isPrimaryControllable,
+  resolveColor,
+} from "./constants.js";
+import { DOMAIN_NAMES, I18N } from "./i18n.js";
+import { STYLES } from "./styles.js";
+import {
+  PatternMemory,
+  buildLocalSuggestion,
+  buildSmartEntityId,
+} from "./smart-engine.js";
+import {
+  buildAiDiffPreview,
+  fetchConversationAgents,
+  getSavedAgentId,
+  requestAiSuggestions,
+  saveAgentId,
+} from "./ai-assistant.js";
+import { runSmartAudit } from "./audit.js";
+import {
+  computeYamlDiff,
+  generateDevicesYaml,
+  parseDevicesYaml,
+} from "./yaml-sync.js";
+import { UndoManager } from "./undo.js";
 
 export class QuickOnboardPanel extends HTMLElement {
   constructor() {
@@ -1678,7 +56,8 @@ export class QuickOnboardPanel extends HTMLElement {
     this._loadError = null;
     this._lang = null;
 
-    // Live registries
+    // Live HA registries
+    this._floors = [];
     this._areas = [];
     this._labels = [];
     this._devices = [];
@@ -1687,14 +66,27 @@ export class QuickOnboardPanel extends HTMLElement {
     this._exposedMap = {};
     this._exposeApiSupported = true;
 
-    // Filter state
+    // Engines
+    this._patternMemory = new PatternMemory();
+    this._undo = new UndoManager(20);
+    this._auditResult = { categories: [], totalCount: 0, highCount: 0 };
+
+    // Filter & View state
     this._tab = "needs";
     this._search = "";
     this._integrationFilter = "";
     this._modelFilter = "";
-    this._groupByModel = false;
+    this._groupBy = "none"; // "none" | "room" | "model"
     this._hideVirtual = true;
     this._filtersOpen = false;
+
+    // Room Walk Mode
+    this._walkAreaId = "";
+
+    // Batch Multi-Select Mode
+    this._selectMode = false;
+    this._selectedIds = new Set();
+    this._batchModal = null; // { kind: "area"|"label", areaId, mode:"add"|"remove", labels:Set }
 
     // Live Event Catcher state
     this._liveEnabled = false;
@@ -1704,14 +96,17 @@ export class QuickOnboardPanel extends HTMLElement {
     // Active hardware test timers
     this._activeTests = new Map();
 
-    // Modals & editor
+    // Modals & Editor
     this._editor = null;
     this._showDisabledEntities = false;
     this._saving = false;
     this._confirmDialog = null;
-    this._areaModal = null;
-    this._labelModal = null;
-    this._exportModal = null;
+    this._areaModal = null; // { editAreaId: null|string, name, icon, aliases, floorId, labels:Set }
+    this._labelModal = null; // { editLabelId: null|string, name, color, icon, description }
+    this._manageModal = null; // { tab: "areas" | "labels" }
+    this._auditModal = false;
+    this._yamlModal = null; // { tab: "export"|"import", scope: "visible"|"done", importText, parsedDiff, parseError }
+    this._aiModal = null; // { mode: "editor"|"batch", targetDevices, agents, selectedAgentId, loading, error, diffs }
     this._toasts = [];
 
     this._boundClick = this._onClick.bind(this);
@@ -1786,21 +181,32 @@ export class QuickOnboardPanel extends HTMLElement {
     return 3;
   }
 
-  _toast(message, kind = "info") {
+  _toast(message, kind = "info", opts = {}) {
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    this._toasts.push({ id, message, kind });
+    const undoable = Boolean(opts.undoable && this._undo.size > 0);
+    this._toasts.push({ id, message, kind, undoable });
     this._renderToasts();
     setTimeout(() => {
       this._toasts = this._toasts.filter((t) => t.id !== id);
       this._renderToasts();
-    }, 3200);
+    }, undoable ? 5500 : 3200);
   }
 
   _renderToasts() {
     const wrap = this.shadowRoot?.querySelector(".qo-toast-wrap");
     if (!wrap) return;
     wrap.innerHTML = this._toasts
-      .map((t) => `<div class="qo-toast ${escapeHtml(t.kind)}">${escapeHtml(t.message)}</div>`)
+      .map(
+        (t) =>
+          `<div class="qo-toast ${escapeHtml(t.kind)}">
+            <span>${escapeHtml(t.message)}</span>
+            ${
+              t.undoable
+                ? `<button type="button" class="qo-toast-action" data-action="undo-last">${escapeHtml(this._t.undoBtn)}</button>`
+                : ""
+            }
+          </div>`
+      )
       .join("");
   }
 
@@ -1813,8 +219,9 @@ export class QuickOnboardPanel extends HTMLElement {
 
     try {
       const ws = (msg) => this._hass.callWS(msg);
-      const [areas, labels, devices, entities, configEntriesRes, exposeRes] =
+      const [floors, areas, labels, devices, entities, configEntriesRes, exposeRes] =
         await Promise.allSettled([
+          ws({ type: "config/floor_registry/list" }),
           ws({ type: "config/area_registry/list" }),
           ws({ type: "config/label_registry/list" }),
           ws({ type: "config/device_registry/list" }),
@@ -1829,6 +236,7 @@ export class QuickOnboardPanel extends HTMLElement {
         );
       }
 
+      this._floors = floors.status === "fulfilled" && Array.isArray(floors.value) ? floors.value : [];
       this._areas = Array.isArray(areas.value) ? areas.value : [];
       this._labels = labels.status === "fulfilled" && Array.isArray(labels.value) ? labels.value : [];
       this._devices = Array.isArray(devices.value) ? devices.value : [];
@@ -1846,12 +254,33 @@ export class QuickOnboardPanel extends HTMLElement {
         this._exposedMap = {};
         this._exposeApiSupported = false;
       }
+
+      // Drop stale selection or walk room if deleted
+      const devIdSet = new Set(this._devices.map((d) => d.id));
+      for (const sid of Array.from(this._selectedIds)) {
+        if (!devIdSet.has(sid)) this._selectedIds.delete(sid);
+      }
+      if (this._walkAreaId && !this._getAreaById(this._walkAreaId)) {
+        this._walkAreaId = "";
+      }
+
+      this._recomputeAudit();
     } catch (err) {
       this._loadError = err?.message || String(err);
     } finally {
       this._loading = false;
       this._render();
     }
+  }
+
+  _recomputeAudit() {
+    this._auditResult = runSmartAudit({
+      devices: this._getScopedDevices(),
+      entities: this._entities,
+      states: this._hass?.states || {},
+      exposedMap: this._exposedMap,
+      exposeApiSupported: this._exposeApiSupported,
+    });
   }
 
   _getDeviceEntities(deviceId) {
@@ -1916,6 +345,10 @@ export class QuickOnboardPanel extends HTMLElement {
     return this._areas.find((a) => a.area_id === areaId) || null;
   }
 
+  _getFloorById(floorId) {
+    return this._floors.find((f) => f.floor_id === floorId) || null;
+  }
+
   _getLabelById(labelId) {
     return this._labels.find((l) => l.label_id === labelId) || null;
   }
@@ -1938,6 +371,7 @@ export class QuickOnboardPanel extends HTMLElement {
         if (this._modelFilter && modelVal !== this._modelFilter) return false;
         if (q) {
           const area = this._getAreaById(d.area_id);
+          const floor = area?.floor_id ? this._getFloorById(area.floor_id) : null;
           const ents = this._getDeviceEntities(d.id);
           const hay = [
             d.name,
@@ -1945,6 +379,7 @@ export class QuickOnboardPanel extends HTMLElement {
             d.model,
             d.manufacturer,
             area?.name,
+            floor?.name,
             this._getDeviceIntegrationLabel(d),
             ...ents.map((e) => `${e.entity_id} ${e.name || ""} ${e.original_name || ""}`),
           ]
@@ -1974,6 +409,57 @@ export class QuickOnboardPanel extends HTMLElement {
       switches: ents.filter((e) => getDomain(e.entity_id) === "switch" && !e.hidden_by),
       ents,
     };
+  }
+
+  _getDeviceLiveBadges(ents) {
+    const badges = [];
+    const states = this._hass?.states || {};
+    const primaries = ents.filter((e) => isPrimaryControllable(e));
+
+    const knownStates = primaries.map((e) => states[e.entity_id]?.state).filter(Boolean);
+    if (knownStates.length > 0 && knownStates.every((s) => s === "unavailable")) {
+      badges.push({ text: this._t.offlineBadge, cls: "offline" });
+      return badges;
+    }
+
+    // Primary active state pill
+    const mainEnt = primaries.find((e) =>
+      ["light", "cover", "climate", "switch", "fan", "lock"].includes(getDomain(e.entity_id))
+    );
+    if (mainEnt && states[mainEnt.entity_id]) {
+      const st = states[mainEnt.entity_id];
+      const dom = getDomain(mainEnt.entity_id);
+      if (dom === "light" && st.state === "on") {
+        const pct =
+          typeof st.attributes?.brightness === "number"
+            ? ` ${Math.round((st.attributes.brightness / 255) * 100)}%`
+            : "";
+        badges.push({ text: `ON${pct}`, cls: "on", entityId: mainEnt.entity_id });
+      } else if (dom === "cover" && typeof st.attributes?.current_position === "number") {
+        badges.push({ text: `${st.attributes.current_position}%`, cls: "", entityId: mainEnt.entity_id });
+      } else if (st.state === "on" || st.state === "heat" || st.state === "cool") {
+        badges.push({ text: st.state.toUpperCase(), cls: "on", entityId: mainEnt.entity_id });
+      }
+    }
+
+    // Low battery warning badge
+    for (const e of ents) {
+      if (getDomain(e.entity_id) !== "sensor") continue;
+      const st = states[e.entity_id];
+      if (!st) continue;
+      const isBat =
+        st.attributes?.device_class === "battery" ||
+        (/battery|电量/i.test(`${e.entity_id} ${e.original_name || ""}`) &&
+          st.attributes?.unit_of_measurement === "%");
+      if (!isBat) continue;
+      const num = Number(st.state);
+      if (Number.isFinite(num) && num >= 0 && num < 20) {
+        badges.push({ text: this._t.lowBatBadge(Math.round(num)), cls: "lowbat" });
+        break;
+      }
+    }
+
+    return badges;
   }
 
   _formatEntitySummary(ents) {
@@ -2247,7 +733,7 @@ export class QuickOnboardPanel extends HTMLElement {
     if (container) container.innerHTML = this._renderLiveItemsHtml();
   }
 
-  // -------------------- Device Editor --------------------
+  // -------------------- Device Editor (Layered + Smart Pre-fill) --------------------
 
   async _openEditor(deviceId, autoFlash = false) {
     const device = this._devices.find((d) => d.id === deviceId);
@@ -2276,20 +762,10 @@ export class QuickOnboardPanel extends HTMLElement {
     const primaryEntities = rawEntities.filter((e) => isPrimaryControllable(e));
     const isSinglePrimary = primaryEntities.length === 1;
     const hasIdentify = rawEntities.some((e) => isIdentifyEntity(e));
-    const areaObj = this._getAreaById(device.area_id);
 
-    const draft = {
-      deviceId: device.id,
-      originalDevice: device,
-      wasOrganized,
-      areaId: device.area_id || "",
-      nameByUser: device.name_by_user || device.name || "",
-      deviceLabels: new Set(device.labels || []),
-      strategy: wasOrganized ? "keep" : "smart",
-      entityIdLocked: wasOrganized,
-      autoHideIdentify: hasIdentify,
-      isSinglePrimary,
-      entities: rawEntities.map((e) => {
+    // Build clean baseline entity drafts
+    const buildEntityDrafts = () =>
+      rawEntities.map((e) => {
         const isIdBtn = isIdentifyEntity(e);
         const origAliases = aliasLoadedSet.has(e.entity_id)
           ? aliasMap.get(e.entity_id)
@@ -2307,9 +783,11 @@ export class QuickOnboardPanel extends HTMLElement {
           hasEntityName: Boolean(e.has_entity_name),
           originalName: e.original_name || "",
           name: initialName,
+          origAliases: [...origAliases],
           aliasesText: origAliases.join(", "),
           aliasesLoaded: aliasLoadedSet.has(e.entity_id) || Array.isArray(e.aliases),
           aliasesTouched: false,
+          origLabels: [...(e.labels || [])],
           labels: new Set(e.labels || []),
           hidden: Boolean(e.hidden_by),
           origHidden: Boolean(e.hidden_by),
@@ -2318,13 +796,82 @@ export class QuickOnboardPanel extends HTMLElement {
           assistExpose: isExposed,
           origAssistExpose: isExposed,
         };
-      }),
+      });
+
+    const draft = {
+      deviceId: device.id,
+      originalDevice: device,
+      wasOrganized,
+      areaId: device.area_id || "",
+      nameByUser: device.name_by_user || device.name || "",
+      deviceLabels: new Set(device.labels || []),
+      strategy: wasOrganized ? "keep" : "smart",
+      entityIdLocked: wasOrganized,
+      autoHideIdentify: hasIdentify,
+      isSinglePrimary,
+      // Compact mode by default for unorganized single-primary devices!
+      advancedOpen: wasOrganized || !isSinglePrimary,
+      smartPrefilled: false,
+      smartReasons: [],
+      entities: buildEntityDrafts(),
     };
+
+    // Save raw baseline snapshot for instant Revert
+    draft.rawBaseline = {
+      areaId: draft.areaId,
+      nameByUser: draft.nameByUser,
+      deviceLabels: Array.from(draft.deviceLabels),
+      entities: draft.entities.map((e) => ({
+        origEntityId: e.origEntityId,
+        name: e.name,
+        aliasesText: e.aliasesText,
+        labels: Array.from(e.labels),
+        assistExpose: e.assistExpose,
+        hidden: e.hidden,
+      })),
+    };
+
+    // Silent Zero-Token Local Smart Pre-fill for unorganized devices
+    if (!wasOrganized) {
+      const suggestion = buildLocalSuggestion({
+        device,
+        entities: rawEntities,
+        areas: this._areas,
+        labels: this._labels,
+        allDevices: this._devices,
+        states: this._hass?.states || {},
+        walkAreaId: this._walkAreaId && this._walkAreaId !== "__PICK__" ? this._walkAreaId : "",
+        patternMemory: this._patternMemory,
+        lang: this._lang || "zh",
+      });
+
+      if (suggestion.applied) {
+        draft.smartPrefilled = true;
+        draft.smartReasons = suggestion.reasons;
+        if (suggestion.areaId) draft.areaId = suggestion.areaId;
+        if (suggestion.deviceName) draft.nameByUser = suggestion.deviceName;
+        for (const lid of suggestion.deviceLabels) draft.deviceLabels.add(lid);
+
+        const primaryDraft = draft.entities.find((e) => !e.disabled && !e.isIdentify);
+        if (primaryDraft) {
+          for (const lid of suggestion.primaryEntityLabels) primaryDraft.labels.add(lid);
+          if (!primaryDraft.aliasesText && suggestion.aliases.length > 0) {
+            primaryDraft.aliasesText = suggestion.aliases.join(", ");
+            primaryDraft.aliasesTouched = true;
+          }
+        }
+        for (const ent of draft.entities) {
+          if (ent.origEntityId in suggestion.assistMap) {
+            ent.assistExpose = suggestion.assistMap[ent.origEntityId];
+          }
+        }
+      }
+    }
 
     this._editor = draft;
     this._showDisabledEntities = false;
     if (draft.strategy === "smart" && !draft.entityIdLocked) {
-      this._recomputeSmartEntityIds(draft, areaObj?.name || "");
+      this._recomputeSmartEntityIds(draft);
     }
     this._render();
 
@@ -2332,6 +879,30 @@ export class QuickOnboardPanel extends HTMLElement {
       const caps = this._getDeviceQuickCaps(device.id);
       if (caps.lights[0]) this._flashLight(caps.lights[0].entity_id);
     }
+  }
+
+  _revertSmartPrefill() {
+    if (!this._editor?.rawBaseline) return;
+    const base = this._editor.rawBaseline;
+    this._editor.areaId = base.areaId;
+    this._editor.nameByUser = base.nameByUser;
+    this._editor.deviceLabels = new Set(base.deviceLabels);
+    this._editor.smartPrefilled = false;
+    this._editor.smartReasons = [];
+    for (const bEnt of base.entities) {
+      const target = this._editor.entities.find((e) => e.origEntityId === bEnt.origEntityId);
+      if (target) {
+        target.name = bEnt.name;
+        target.aliasesText = bEnt.aliasesText;
+        target.aliasesTouched = false;
+        target.labels = new Set(bEnt.labels);
+        target.assistExpose = bEnt.assistExpose;
+        target.hidden = bEnt.hidden;
+      }
+    }
+    this._recomputeSmartEntityIds(this._editor);
+    this._toast(this._t.smartRestoredToast, "info");
+    this._render();
   }
 
   _recomputeSmartEntityIds(draft, overrideAreaName) {
@@ -2395,6 +966,7 @@ export class QuickOnboardPanel extends HTMLElement {
   async _saveEditor(mode = "close") {
     if (!this._editor || !this._hass || this._saving) return;
     const draft = this._editor;
+    const dev = draft.originalDevice;
 
     const currentList = this._getFilteredDevices();
     const curIdx = currentList.findIndex((d) => d.id === draft.deviceId);
@@ -2407,6 +979,20 @@ export class QuickOnboardPanel extends HTMLElement {
 
     this._saving = true;
     this._render();
+
+    const undoSnapshot = {
+      label: draft.nameByUser.trim() || dev.name_by_user || dev.name || dev.id,
+      devices: [
+        {
+          device_id: dev.id,
+          name_by_user: dev.name_by_user ?? null,
+          area_id: dev.area_id ?? null,
+          labels: [...(dev.labels || [])],
+        },
+      ],
+      entities: [],
+      exposes: [],
+    };
 
     try {
       for (const ent of draft.entities) {
@@ -2469,6 +1055,15 @@ export class QuickOnboardPanel extends HTMLElement {
 
         await this._hass.callWS(payload);
 
+        undoSnapshot.entities.push({
+          current_entity_id: finalEntityId,
+          restore_entity_id: ent.origEntityId,
+          name: ent.origName,
+          aliases: ent.origAliases,
+          labels: ent.origLabels,
+          hidden_by: ent.origHidden ? "user" : null,
+        });
+
         const desiredExpose = targetHidden ? false : ent.assistExpose;
         if (this._exposeApiSupported && desiredExpose !== ent.origAssistExpose) {
           try {
@@ -2478,14 +1073,30 @@ export class QuickOnboardPanel extends HTMLElement {
               entity_ids: [finalEntityId],
               should_expose: desiredExpose,
             });
+            undoSnapshot.exposes.push({
+              entity_id: ent.origEntityId,
+              should_expose: ent.origAssistExpose,
+            });
           } catch (_err) {}
         }
       }
 
-      this._toast(this._t.savedToast, "success");
+      // Record pattern memory for future devices of the same model!
+      const primaryDraft = draft.entities.find((e) => !e.disabled && !e.isIdentify);
+      this._patternMemory.record({
+        device: dev,
+        areaName: this._getAreaById(draft.areaId)?.name || "",
+        deviceName: trimmedDevName,
+        deviceLabels: draft.deviceLabels,
+        primaryEntityLabels: primaryDraft?.labels || [],
+        primaryAssistExpose: primaryDraft ? primaryDraft.assistExpose : null,
+      });
+
+      this._undo.push(undoSnapshot);
       this._editor = null;
       this._saving = false;
       await this._loadAll();
+      this._toast(this._t.savedToast, "success", { undoable: true });
 
       if (mode === "next") {
         if (nextDevice) await this._openEditor(nextDevice.id, false);
@@ -2501,68 +1112,627 @@ export class QuickOnboardPanel extends HTMLElement {
     }
   }
 
-  // -------------------- In-panel Area & Label Creation --------------------
+  // -------------------- Session Undo --------------------
 
-  async _submitNewArea() {
+  async _performUndo() {
+    if (!this._hass || this._undo.size === 0) return;
+    try {
+      const res = await this._undo.undoLast(this._hass, this._exposeApiSupported);
+      if (res.undone) {
+        await this._loadAll();
+        this._toast(this._t.undoSuccess(res.label), "info");
+      }
+    } catch (err) {
+      this._toast(`${this._t.undoFail}: ${err?.message || err}`, "error");
+    }
+  }
+
+  // -------------------- Batch Operations --------------------
+
+  _toggleSelectDevice(deviceId) {
+    if (this._selectedIds.has(deviceId)) this._selectedIds.delete(deviceId);
+    else this._selectedIds.add(deviceId);
+    if (this._selectedIds.size > 0) this._selectMode = true;
+    this._render();
+  }
+
+  async _executeBatchArea(areaId) {
+    const ids = Array.from(this._selectedIds);
+    if (!this._hass || ids.length === 0) return;
+    const undoTx = { label: `${this._t.batchAreaBtn} (${ids.length})`, devices: [], entities: [], exposes: [] };
+
+    try {
+      for (const did of ids) {
+        const d = this._devices.find((x) => x.id === did);
+        if (!d) continue;
+        undoTx.devices.push({
+          device_id: d.id,
+          name_by_user: d.name_by_user ?? null,
+          area_id: d.area_id ?? null,
+          labels: [...(d.labels || [])],
+        });
+        await this._hass.callWS({
+          type: "config/device_registry/update",
+          device_id: d.id,
+          area_id: areaId || null,
+        });
+      }
+      this._undo.push(undoTx);
+      this._batchModal = null;
+      this._selectedIds.clear();
+      this._selectMode = false;
+      await this._loadAll();
+      this._toast(this._t.batchDoneToast(ids.length), "success", { undoable: true });
+    } catch (err) {
+      this._toast(`${this._t.saveErrorToast}: ${err?.message || err}`, "error");
+    }
+  }
+
+  async _executeBatchLabels(mode, labelSet) {
+    const ids = Array.from(this._selectedIds);
+    const chosen = Array.from(labelSet);
+    if (!this._hass || ids.length === 0 || chosen.length === 0) return;
+    const undoTx = { label: `${this._t.batchLabelBtn} (${ids.length})`, devices: [], entities: [], exposes: [] };
+
+    try {
+      for (const did of ids) {
+        const d = this._devices.find((x) => x.id === did);
+        if (!d) continue;
+        undoTx.devices.push({
+          device_id: d.id,
+          name_by_user: d.name_by_user ?? null,
+          area_id: d.area_id ?? null,
+          labels: [...(d.labels || [])],
+        });
+        const next = new Set(d.labels || []);
+        for (const lid of chosen) {
+          if (mode === "add") next.add(lid);
+          else next.delete(lid);
+        }
+        await this._hass.callWS({
+          type: "config/device_registry/update",
+          device_id: d.id,
+          labels: Array.from(next),
+        });
+      }
+      this._undo.push(undoTx);
+      this._batchModal = null;
+      this._selectedIds.clear();
+      this._selectMode = false;
+      await this._loadAll();
+      this._toast(this._t.batchDoneToast(ids.length), "success", { undoable: true });
+    } catch (err) {
+      this._toast(`${this._t.saveErrorToast}: ${err?.message || err}`, "error");
+    }
+  }
+
+  async _executeBatchAssist(shouldExpose) {
+    const ids = Array.from(this._selectedIds);
+    if (!this._hass || !this._exposeApiSupported || ids.length === 0) return;
+    const undoTx = {
+      label: `${shouldExpose ? this._t.batchAssistOnBtn : this._t.batchAssistOffBtn} (${ids.length})`,
+      devices: [],
+      entities: [],
+      exposes: [],
+    };
+    const targetEids = [];
+
+    for (const did of ids) {
+      const ents = this._getDeviceEntities(did).filter(
+        (e) => !e.disabled_by && !e.hidden_by && isPrimaryControllable(e)
+      );
+      for (const e of ents) {
+        const cur = Boolean(this._exposedMap?.[e.entity_id]?.conversation);
+        if (cur !== shouldExpose) {
+          targetEids.push(e.entity_id);
+          undoTx.exposes.push({ entity_id: e.entity_id, should_expose: cur });
+        }
+      }
+    }
+
+    if (targetEids.length === 0) {
+      this._toast(this._t.batchDoneToast(0), "info");
+      return;
+    }
+
+    try {
+      await this._hass.callWS({
+        type: "homeassistant/expose_entity",
+        assistants: ["conversation"],
+        entity_ids: targetEids,
+        should_expose: shouldExpose,
+      });
+      this._undo.push(undoTx);
+      this._selectedIds.clear();
+      this._selectMode = false;
+      await this._loadAll();
+      this._toast(this._t.batchDoneToast(ids.length), "success", { undoable: true });
+    } catch (err) {
+      this._toast(`${this._t.saveErrorToast}: ${err?.message || err}`, "error");
+    }
+  }
+
+  async _executeBatchHideIdentify() {
+    const ids = Array.from(this._selectedIds);
+    if (!this._hass || ids.length === 0) return;
+    const undoTx = { label: this._t.batchHideIdentifyBtn, devices: [], entities: [], exposes: [] };
+    let count = 0;
+
+    try {
+      for (const did of ids) {
+        const idEnts = this._getDeviceEntities(did).filter(
+          (e) => !e.disabled_by && isIdentifyEntity(e) && !e.hidden_by
+        );
+        for (const e of idEnts) {
+          undoTx.entities.push({
+            current_entity_id: e.entity_id,
+            restore_entity_id: e.entity_id,
+            hidden_by: null,
+          });
+          await this._hass.callWS({
+            type: "config/entity_registry/update",
+            entity_id: e.entity_id,
+            hidden_by: "user",
+          });
+          if (this._exposeApiSupported && this._exposedMap?.[e.entity_id]?.conversation) {
+            undoTx.exposes.push({ entity_id: e.entity_id, should_expose: true });
+            await this._hass.callWS({
+              type: "homeassistant/expose_entity",
+              assistants: ["conversation"],
+              entity_ids: [e.entity_id],
+              should_expose: false,
+            });
+          }
+          count += 1;
+        }
+      }
+      if (count > 0) this._undo.push(undoTx);
+      this._selectedIds.clear();
+      this._selectMode = false;
+      await this._loadAll();
+      this._toast(this._t.batchDoneToast(count), "success", { undoable: count > 0 });
+    } catch (err) {
+      this._toast(`${this._t.saveErrorToast}: ${err?.message || err}`, "error");
+    }
+  }
+
+  // -------------------- Smart Health Audit Auto-Fix --------------------
+
+  async _runAuditAutoFix(categoryId) {
+    const cat = this._auditResult.categories.find((c) => c.id === categoryId);
+    if (!cat || !cat.autoFixable || !this._hass) return;
+
+    const undoTx = { label: `Audit Fix (${cat.items.length})`, devices: [], entities: [], exposes: [] };
+    let fixed = 0;
+
+    try {
+      if (categoryId === "unhidden_identify") {
+        for (const item of cat.items) {
+          undoTx.entities.push({
+            current_entity_id: item.entityId,
+            restore_entity_id: item.entityId,
+            hidden_by: null,
+          });
+          await this._hass.callWS({
+            type: "config/entity_registry/update",
+            entity_id: item.entityId,
+            hidden_by: "user",
+          });
+          if (this._exposeApiSupported && this._exposedMap?.[item.entityId]?.conversation) {
+            undoTx.exposes.push({ entity_id: item.entityId, should_expose: true });
+            await this._hass.callWS({
+              type: "homeassistant/expose_entity",
+              assistants: ["conversation"],
+              entity_ids: [item.entityId],
+              should_expose: false,
+            });
+          }
+          fixed += 1;
+        }
+      } else if (categoryId === "risky_assist") {
+        const eids = cat.items.map((x) => x.entityId);
+        for (const eid of eids) {
+          undoTx.exposes.push({ entity_id: eid, should_expose: true });
+        }
+        await this._hass.callWS({
+          type: "homeassistant/expose_entity",
+          assistants: ["conversation"],
+          entity_ids: eids,
+          should_expose: false,
+        });
+        fixed = eids.length;
+      } else if (categoryId === "redundant_name") {
+        for (const item of cat.items) {
+          const orig = this._entities.find((e) => e.entity_id === item.entityId);
+          undoTx.entities.push({
+            current_entity_id: item.entityId,
+            restore_entity_id: item.entityId,
+            name: orig?.name ?? null,
+          });
+          await this._hass.callWS({
+            type: "config/entity_registry/update",
+            entity_id: item.entityId,
+            name: "",
+          });
+          fixed += 1;
+        }
+      }
+
+      if (fixed > 0) this._undo.push(undoTx);
+      await this._loadAll();
+      this._toast(this._t.auditFixedToast(fixed), "success", { undoable: fixed > 0 });
+    } catch (err) {
+      this._toast(`${this._t.saveErrorToast}: ${err?.message || err}`, "error");
+    }
+  }
+
+  // -------------------- Pure-Frontend AI Assistant --------------------
+
+  async _openAiModal(mode, deviceIds) {
+    if (!this._hass || !deviceIds?.length) return;
+    const agents = await fetchConversationAgents(this._hass);
+    const saved = getSavedAgentId();
+    const defaultAgent =
+      agents.find((a) => a.id === saved)?.id ||
+      agents.find((a) => !a.isBuiltIn)?.id ||
+      agents[0]?.id ||
+      "";
+
+    this._aiModal = {
+      mode,
+      deviceIds,
+      agents,
+      selectedAgentId: defaultAgent,
+      loading: false,
+      error: null,
+      diffs: [],
+      hasRun: false,
+    };
+    this._render();
+
+    // Auto-run immediately if an external LLM agent is available
+    const chosen = agents.find((a) => a.id === defaultAgent);
+    if (chosen && !chosen.isBuiltIn) {
+      await this._runAiRequest();
+    }
+  }
+
+  async _runAiRequest() {
+    const modal = this._aiModal;
+    if (!modal || !this._hass || modal.loading) return;
+    modal.loading = true;
+    modal.error = null;
+    modal.diffs = [];
+    this._render();
+
+    try {
+      const devicesById = new Map(this._devices.map((d) => [d.id, d]));
+      const entitiesByDeviceId = new Map();
+      const devicesPayload = [];
+
+      for (const did of modal.deviceIds) {
+        const dev = devicesById.get(did);
+        if (!dev) continue;
+        const ents = this._getDeviceEntities(did).filter((e) => !e.disabled_by && !isIdentifyEntity(e));
+        entitiesByDeviceId.set(did, ents);
+
+        // If running from single editor, reflect current draft area & name!
+        const isDraft = modal.mode === "editor" && this._editor?.deviceId === did;
+        const areaId = isDraft ? this._editor.areaId : dev.area_id;
+        const curName = isDraft ? this._editor.nameByUser : dev.name_by_user || dev.name || dev.id;
+
+        devicesPayload.push({
+          device_id: dev.id,
+          current_name: curName,
+          area_name: this._getAreaById(areaId)?.name || "",
+          manufacturer: dev.manufacturer || "",
+          model: dev.model || "",
+          entities: ents.map((e) => ({
+            entity_id: e.entity_id,
+            original_name: e.original_name || "",
+            state: this._hass.states?.[e.entity_id]?.state || "",
+          })),
+        });
+      }
+
+      const suggestions = await requestAiSuggestions({
+        hass: this._hass,
+        agentId: modal.selectedAgentId || undefined,
+        devicesPayload,
+        areas: this._areas,
+        labels: this._labels,
+        lang: this._lang || "zh",
+      });
+
+      modal.diffs = buildAiDiffPreview({
+        suggestions,
+        devicesById,
+        entitiesByDeviceId,
+        exposedMap: this._exposedMap,
+        areas: this._areas,
+        labels: this._labels,
+      });
+      modal.hasRun = true;
+    } catch (err) {
+      modal.error = `${this._t.aiErrorPrefix}: ${err?.message || err}`;
+    } finally {
+      modal.loading = false;
+      this._render();
+    }
+  }
+
+  async _applyAiDiffs() {
+    const modal = this._aiModal;
+    if (!modal) return;
+    const selected = modal.diffs.filter((d) => d.checked);
+    if (selected.length === 0) {
+      this._aiModal = null;
+      this._render();
+      return;
+    }
+
+    if (modal.mode === "editor" && this._editor) {
+      const first = selected[0];
+      const sug = first.suggestion;
+      if (sug.name) this._editor.nameByUser = sug.name;
+      if (sug.area_id) this._editor.areaId = sug.area_id;
+      const primary = this._editor.entities.find((e) => !e.disabled && !e.isIdentify);
+      if (Array.isArray(sug.labels) && sug.labels.length > 0) {
+        if (primary) {
+          for (const lid of sug.labels) primary.labels.add(lid);
+        } else {
+          for (const lid of sug.labels) this._editor.deviceLabels.add(lid);
+        }
+      }
+      if (Array.isArray(sug.aliases) && sug.aliases.length > 0 && primary) {
+        const cur = primary.aliasesText
+          .split(/[,，\n]+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        primary.aliasesText = Array.from(new Set([...cur, ...sug.aliases])).join(", ");
+        primary.aliasesTouched = true;
+      }
+      if (typeof sug.assist_expose === "boolean" && primary) {
+        primary.assistExpose = sug.assist_expose;
+      }
+      this._recomputeSmartEntityIds(this._editor);
+      this._aiModal = null;
+      this._toast(this._t.aiAppliedDraftToast, "success");
+      this._render();
+      return;
+    }
+
+    // Batch write to HA with Undo snapshot
+    const undoTx = {
+      label: `${this._t.batchAiPolishBtn} (${selected.length})`,
+      devices: [],
+      entities: [],
+      exposes: [],
+    };
+
+    try {
+      for (const item of selected) {
+        const dev = this._devices.find((d) => d.id === item.deviceId);
+        if (!dev) continue;
+        const sug = item.suggestion;
+        const devUpdate = { type: "config/device_registry/update", device_id: dev.id };
+        let devDirty = false;
+        if (sug.name && sug.name !== (dev.name_by_user || dev.name)) {
+          devUpdate.name_by_user = sug.name;
+          devDirty = true;
+        }
+        if (sug.area_id && sug.area_id !== dev.area_id) {
+          devUpdate.area_id = sug.area_id;
+          devDirty = true;
+        }
+        if (devDirty) {
+          undoTx.devices.push({
+            device_id: dev.id,
+            name_by_user: dev.name_by_user ?? null,
+            area_id: dev.area_id ?? null,
+            labels: [...(dev.labels || [])],
+          });
+          await this._hass.callWS(devUpdate);
+        }
+
+        const primary = this._getDeviceEntities(dev.id).find(
+          (e) => !e.disabled_by && !isIdentifyEntity(e)
+        );
+        if (primary) {
+          const entUpdate = { type: "config/entity_registry/update", entity_id: primary.entity_id };
+          let entDirty = false;
+          if (Array.isArray(sug.labels) && sug.labels.length > 0) {
+            entUpdate.labels = Array.from(new Set([...(primary.labels || []), ...sug.labels]));
+            entDirty = true;
+          }
+          if (Array.isArray(sug.aliases) && sug.aliases.length > 0) {
+            entUpdate.aliases = Array.from(new Set([...(primary.aliases || []), ...sug.aliases]));
+            entDirty = true;
+          }
+          if (entDirty) {
+            undoTx.entities.push({
+              current_entity_id: primary.entity_id,
+              restore_entity_id: primary.entity_id,
+              labels: [...(primary.labels || [])],
+              aliases: [...(primary.aliases || [])],
+            });
+            await this._hass.callWS(entUpdate);
+          }
+
+          if (this._exposeApiSupported && typeof sug.assist_expose === "boolean") {
+            const curExp = Boolean(this._exposedMap?.[primary.entity_id]?.conversation);
+            if (curExp !== sug.assist_expose) {
+              undoTx.exposes.push({ entity_id: primary.entity_id, should_expose: curExp });
+              await this._hass.callWS({
+                type: "homeassistant/expose_entity",
+                assistants: ["conversation"],
+                entity_ids: [primary.entity_id],
+                should_expose: sug.assist_expose,
+              });
+            }
+          }
+        }
+      }
+
+      this._undo.push(undoTx);
+      this._aiModal = null;
+      this._selectedIds.clear();
+      this._selectMode = false;
+      await this._loadAll();
+      this._toast(this._t.aiAppliedBatchToast(selected.length), "success", { undoable: true });
+    } catch (err) {
+      this._toast(`${this._t.saveErrorToast}: ${err?.message || err}`, "error");
+    }
+  }
+
+  // -------------------- In-panel Area & Label Create / Edit / Delete --------------------
+
+  async _submitAreaModal() {
     if (!this._areaModal || !this._hass) return;
     const name = this._areaModal.name.trim();
     if (!name) {
       this._toast(this._t.requiredField, "warn");
       return;
     }
-    const payload = { type: "config/area_registry/create", name };
-    if (this._areaModal.icon.trim()) payload.icon = this._areaModal.icon.trim();
     const aliases = this._areaModal.aliases
       .split(/[,，\n]+/)
       .map((s) => s.trim())
       .filter(Boolean);
-    if (aliases.length > 0) payload.aliases = aliases;
-    if (this._areaModal.labels.size > 0) payload.labels = Array.from(this._areaModal.labels);
+
+    const isEdit = Boolean(this._areaModal.editAreaId);
+    const payload = isEdit
+      ? {
+          type: "config/area_registry/update",
+          area_id: this._areaModal.editAreaId,
+          name,
+          icon: this._areaModal.icon.trim() || null,
+          aliases,
+          labels: Array.from(this._areaModal.labels),
+        }
+      : { type: "config/area_registry/create", name };
+
+    if (!isEdit) {
+      if (this._areaModal.icon.trim()) payload.icon = this._areaModal.icon.trim();
+      if (aliases.length > 0) payload.aliases = aliases;
+      if (this._areaModal.labels.size > 0) payload.labels = Array.from(this._areaModal.labels);
+    }
+    if (this._floors.length > 0) {
+      payload.floor_id = this._areaModal.floorId || null;
+    }
 
     try {
-      const created = await this._hass.callWS(payload);
-      this._areas = [...this._areas, created];
-      if (this._editor && created?.area_id) {
-        this._editor.areaId = created.area_id;
-        this._recomputeSmartEntityIds(this._editor);
+      const saved = await this._hass.callWS(payload);
+      if (isEdit) {
+        this._areas = this._areas.map((a) => (a.area_id === saved.area_id ? saved : a));
+        this._toast(this._t.areaUpdated, "success");
+      } else {
+        this._areas = [...this._areas, saved];
+        if (this._editor && saved?.area_id) {
+          this._editor.areaId = saved.area_id;
+          this._recomputeSmartEntityIds(this._editor);
+        }
+        this._toast(this._t.areaCreated, "success");
       }
       this._areaModal = null;
-      this._toast(this._t.areaCreated, "success");
       this._render();
     } catch (err) {
       this._toast(`${err?.message || err}`, "error");
     }
   }
 
-  async _submitNewLabel() {
+  _promptDeleteArea(areaId) {
+    const area = this._getAreaById(areaId);
+    if (!area) return;
+    const count = this._devices.filter((d) => d.area_id === areaId).length;
+    this._confirmDialog = {
+      title: this._t.confirmDeleteAreaTitle,
+      body: this._t.confirmDeleteAreaBody(area.name, count),
+      okLabel: this._t.deleteBtn,
+      danger: true,
+      onConfirm: async () => {
+        try {
+          await this._hass.callWS({ type: "config/area_registry/delete", area_id: areaId });
+          if (this._walkAreaId === areaId) this._walkAreaId = "";
+          await this._loadAll();
+          this._toast(this._t.areaDeleted, "info");
+        } catch (err) {
+          this._toast(`${err?.message || err}`, "error");
+        }
+      },
+    };
+    this._render();
+  }
+
+  async _submitLabelModal() {
     if (!this._labelModal || !this._hass) return;
     const name = this._labelModal.name.trim();
     if (!name) {
       this._toast(this._t.requiredField, "warn");
       return;
     }
-    const payload = {
-      type: "config/label_registry/create",
-      name,
-      color: this._labelModal.color || "blue",
-    };
-    if (this._labelModal.icon.trim()) payload.icon = this._labelModal.icon.trim();
-    if (this._labelModal.description.trim()) {
-      payload.description = this._labelModal.description.trim();
+
+    const isEdit = Boolean(this._labelModal.editLabelId);
+    const payload = isEdit
+      ? {
+          type: "config/label_registry/update",
+          label_id: this._labelModal.editLabelId,
+          name,
+          color: this._labelModal.color || "blue",
+          icon: this._labelModal.icon.trim() || null,
+          description: this._labelModal.description.trim() || null,
+        }
+      : {
+          type: "config/label_registry/create",
+          name,
+          color: this._labelModal.color || "blue",
+        };
+
+    if (!isEdit) {
+      if (this._labelModal.icon.trim()) payload.icon = this._labelModal.icon.trim();
+      if (this._labelModal.description.trim()) payload.description = this._labelModal.description.trim();
     }
 
     try {
-      const created = await this._hass.callWS(payload);
-      this._labels = [...this._labels, created];
+      const saved = await this._hass.callWS(payload);
+      if (isEdit) {
+        this._labels = this._labels.map((l) => (l.label_id === saved.label_id ? saved : l));
+        this._toast(this._t.labelUpdated, "success");
+      } else {
+        this._labels = [...this._labels, saved];
+        this._toast(this._t.labelCreated, "success");
+      }
       this._labelModal = null;
-      this._toast(this._t.labelCreated, "success");
       this._render();
     } catch (err) {
       this._toast(`${err?.message || err}`, "error");
     }
   }
 
-  // -------------------- Export devices.yaml --------------------
+  _promptDeleteLabel(labelId) {
+    const lbl = this._getLabelById(labelId);
+    if (!lbl) return;
+    const count =
+      this._devices.filter((d) => (d.labels || []).includes(labelId)).length +
+      this._entities.filter((e) => (e.labels || []).includes(labelId)).length;
+    this._confirmDialog = {
+      title: this._t.confirmDeleteLabelTitle,
+      body: this._t.confirmDeleteLabelBody(lbl.name, count),
+      okLabel: this._t.deleteBtn,
+      danger: true,
+      onConfirm: async () => {
+        try {
+          await this._hass.callWS({ type: "config/label_registry/delete", label_id: labelId });
+          await this._loadAll();
+          this._toast(this._t.labelDeleted, "info");
+        } catch (err) {
+          this._toast(`${err?.message || err}`, "error");
+        }
+      },
+    };
+    this._render();
+  }
+
+  // -------------------- YAML Export & Import Diff Sync --------------------
 
   _generateDevicesYaml(scope = "visible") {
     const baseDevices =
@@ -2570,54 +1740,149 @@ export class QuickOnboardPanel extends HTMLElement {
         ? this._getScopedDevices().filter((d) => !this._isDeviceNeedsSetup(d))
         : this._getFilteredDevices();
 
-    const lines = [
-      `# Exported by Quick Onboard v${PANEL_VERSION}`,
-      `# Generated at: ${new Date().toISOString()}`,
-      `# Total devices: ${baseDevices.length}`,
-      "",
-      "devices:",
-    ];
-
-    for (const d of baseDevices) {
-      const area = this._getAreaById(d.area_id);
-      const displayName = d.name_by_user || d.name || d.id;
-      const integration = this._getDeviceIntegrationDomain(d) || "unknown";
-      const status = this._isDeviceNeedsSetup(d) ? "pending" : "registered";
-      const ents = this._getDeviceEntities(d.id).filter((e) => !e.disabled_by);
-
-      lines.push(`  - device_id: ${yamlScalar(d.id)}`);
-      lines.push(`    name: ${yamlScalar(displayName)}`);
-      if (d.manufacturer) lines.push(`    manufacturer: ${yamlScalar(d.manufacturer)}`);
-      if (d.model) lines.push(`    model: ${yamlScalar(d.model)}`);
-      lines.push(`    integration: ${yamlScalar(integration)}`);
-      if (d.area_id) lines.push(`    area_id: ${yamlScalar(d.area_id)}`);
-      if (area?.name) lines.push(`    area_name: ${yamlScalar(area.name)}`);
-      lines.push(`    status: ${yamlScalar(status)}`);
-      if (Array.isArray(d.labels) && d.labels.length > 0) {
-        lines.push(`    labels: ${yamlInlineList(d.labels)}`);
-      }
-      if (ents.length === 0) {
-        lines.push("    entities: []");
-      } else {
-        lines.push("    entities:");
-        for (const e of ents) {
-          lines.push(`      - entity_id: ${yamlScalar(e.entity_id)}`);
-          if (e.name) lines.push(`        name: ${yamlScalar(e.name)}`);
-          if (Array.isArray(e.aliases) && e.aliases.length > 0) {
-            lines.push(`        aliases: ${yamlInlineList(e.aliases)}`);
-          }
-          if (Array.isArray(e.labels) && e.labels.length > 0) {
-            lines.push(`        labels: ${yamlInlineList(e.labels)}`);
-          }
-          if (this._exposeApiSupported) {
-            lines.push(`        assist_exposed: ${Boolean(this._exposedMap?.[e.entity_id]?.conversation)}`);
-          }
-          if (e.hidden_by) lines.push("        hidden: true");
-        }
-      }
-      lines.push("");
+    const entitiesByDevice = new Map();
+    for (const e of this._entities) {
+      if (!e.device_id) continue;
+      if (!entitiesByDevice.has(e.device_id)) entitiesByDevice.set(e.device_id, []);
+      entitiesByDevice.get(e.device_id).push(e);
     }
-    return lines.join("\n");
+
+    return generateDevicesYaml({
+      devices: baseDevices,
+      entitiesByDevice,
+      areasById: new Map(this._areas.map((a) => [a.area_id, a])),
+      floorsById: new Map(this._floors.map((f) => [f.floor_id, f])),
+      exposedMap: this._exposedMap,
+      exposeApiSupported: this._exposeApiSupported,
+      getIntegrationDomain: (d) => this._getDeviceIntegrationDomain(d),
+      isDeviceNeedsSetup: (d) => this._isDeviceNeedsSetup(d),
+    });
+  }
+
+  _parseYamlImport() {
+    if (!this._yamlModal) return;
+    try {
+      const parsed = parseDevicesYaml(this._yamlModal.importText);
+      const diffResult = computeYamlDiff({
+        parsedDevices: parsed.devices,
+        devices: this._devices,
+        entities: this._entities,
+        areas: this._areas,
+        labels: this._labels,
+        exposedMap: this._exposedMap,
+        exposeApiSupported: this._exposeApiSupported,
+      });
+      this._yamlModal.parsedDiff = diffResult;
+      this._yamlModal.parseError = null;
+    } catch (err) {
+      this._yamlModal.parsedDiff = null;
+      this._yamlModal.parseError = err?.message || String(err);
+    }
+    this._render();
+  }
+
+  async _applyYamlImport() {
+    const diffRes = this._yamlModal?.parsedDiff;
+    if (!diffRes || !this._hass) return;
+    const selected = diffRes.diffs.filter((d) => d.checked);
+    if (selected.length === 0) return;
+
+    const undoTx = {
+      label: `YAML Sync (${selected.length})`,
+      devices: [],
+      entities: [],
+      exposes: [],
+    };
+
+    try {
+      let appliedDevices = 0;
+      for (const item of selected) {
+        const liveDev = this._devices.find((d) => d.id === item.deviceId);
+        if (!liveDev) continue;
+        let touched = false;
+
+        if (Object.keys(item.devicePatch).length > 0) {
+          undoTx.devices.push({
+            device_id: liveDev.id,
+            name_by_user: liveDev.name_by_user ?? null,
+            area_id: liveDev.area_id ?? null,
+            labels: [...(liveDev.labels || [])],
+          });
+          await this._hass.callWS({
+            type: "config/device_registry/update",
+            device_id: liveDev.id,
+            ...item.devicePatch,
+          });
+          touched = true;
+        }
+
+        for (const ep of item.entityPatches) {
+          const liveEnt = this._entities.find((e) => e.entity_id === ep.entity_id);
+          if (!liveEnt) continue;
+          const payload = { type: "config/entity_registry/update", entity_id: ep.entity_id };
+          let hasRegUpdate = false;
+          let finalId = ep.entity_id;
+
+          if ("name" in ep) {
+            payload.name = ep.name;
+            hasRegUpdate = true;
+          }
+          if ("aliases" in ep) {
+            payload.aliases = ep.aliases;
+            hasRegUpdate = true;
+          }
+          if ("labels" in ep) {
+            payload.labels = ep.labels;
+            hasRegUpdate = true;
+          }
+          if ("hidden_by" in ep) {
+            payload.hidden_by = ep.hidden_by;
+            hasRegUpdate = true;
+          }
+          if (ep.new_entity_id && item.allowEntityIdRename) {
+            payload.new_entity_id = ep.new_entity_id;
+            finalId = ep.new_entity_id;
+            hasRegUpdate = true;
+          }
+
+          if (hasRegUpdate) {
+            undoTx.entities.push({
+              current_entity_id: finalId,
+              restore_entity_id: liveEnt.entity_id,
+              name: liveEnt.name ?? null,
+              aliases: [...(liveEnt.aliases || [])],
+              labels: [...(liveEnt.labels || [])],
+              hidden_by: liveEnt.hidden_by ?? null,
+            });
+            await this._hass.callWS(payload);
+            touched = true;
+          }
+
+          if (this._exposeApiSupported && typeof ep.assist_exposed === "boolean") {
+            const curExp = Boolean(this._exposedMap?.[liveEnt.entity_id]?.conversation);
+            if (curExp !== ep.assist_exposed) {
+              undoTx.exposes.push({ entity_id: liveEnt.entity_id, should_expose: curExp });
+              await this._hass.callWS({
+                type: "homeassistant/expose_entity",
+                assistants: ["conversation"],
+                entity_ids: [finalId],
+                should_expose: ep.assist_exposed,
+              });
+              touched = true;
+            }
+          }
+        }
+
+        if (touched) appliedDevices += 1;
+      }
+
+      if (appliedDevices > 0) this._undo.push(undoTx);
+      this._yamlModal = null;
+      await this._loadAll();
+      this._toast(this._t.importDoneToast(appliedDevices), "success", { undoable: appliedDevices > 0 });
+    } catch (err) {
+      this._toast(`${this._t.saveErrorToast}: ${err?.message || err}`, "error");
+    }
   }
 
   async _copyText(text) {
@@ -2655,25 +1920,43 @@ export class QuickOnboardPanel extends HTMLElement {
     URL.revokeObjectURL(url);
   }
 
-  // -------------------- Event Delegation --------------------
+  // -------------------- Event Delegation & Keyboard Shortcuts --------------------
 
   _onKeyDown(ev) {
-    if (ev.key !== "Escape") return;
-    if (this._confirmDialog) {
-      this._confirmDialog = null;
+    const activeTag = this.shadowRoot?.activeElement?.tagName?.toLowerCase() || "";
+    const inInput = activeTag === "input" || activeTag === "textarea" || activeTag === "select";
+
+    if (ev.key === "Escape") {
+      if (this._confirmDialog) this._confirmDialog = null;
+      else if (this._aiModal) this._aiModal = null;
+      else if (this._areaModal) this._areaModal = null;
+      else if (this._labelModal) this._labelModal = null;
+      else if (this._batchModal) this._batchModal = null;
+      else if (this._auditModal) this._auditModal = false;
+      else if (this._manageModal) this._manageModal = null;
+      else if (this._yamlModal) this._yamlModal = null;
+      else if (this._editor && !this._saving) this._editor = null;
+      else return;
       this._render();
-    } else if (this._areaModal) {
-      this._areaModal = null;
-      this._render();
-    } else if (this._labelModal) {
-      this._labelModal = null;
-      this._render();
-    } else if (this._exportModal) {
-      this._exportModal = null;
-      this._render();
-    } else if (this._editor && !this._saving) {
-      this._editor = null;
-      this._render();
+      return;
+    }
+
+    if ((ev.metaKey || ev.ctrlKey) && ev.key === "Enter" && this._editor && !this._saving) {
+      ev.preventDefault();
+      this._saveEditor("next");
+      return;
+    }
+
+    if (
+      (ev.metaKey || ev.ctrlKey) &&
+      ev.key.toLowerCase() === "z" &&
+      !ev.shiftKey &&
+      !inInput &&
+      !this._editor &&
+      this._undo.size > 0
+    ) {
+      ev.preventDefault();
+      this._performUndo();
     }
   }
 
@@ -2704,6 +1987,160 @@ export class QuickOnboardPanel extends HTMLElement {
         this._liveEvents = [];
         this._render();
         break;
+      case "toggle-walk-mode":
+        if (this._walkAreaId) {
+          this._walkAreaId = "";
+        } else {
+          this._walkAreaId = this._areas[0]?.area_id || "__PICK__";
+        }
+        this._render();
+        break;
+      case "exit-walk-mode":
+        this._walkAreaId = "";
+        this._render();
+        break;
+      case "undo-last":
+        await this._performUndo();
+        break;
+      case "open-audit":
+        this._recomputeAudit();
+        this._auditModal = true;
+        this._render();
+        break;
+      case "close-audit":
+        this._auditModal = false;
+        this._render();
+        break;
+      case "audit-fix":
+        await this._runAuditAutoFix(el.dataset.catId);
+        break;
+      case "audit-open-device":
+        this._auditModal = false;
+        await this._openEditor(el.dataset.deviceId, false);
+        break;
+      case "open-manage":
+        this._manageModal = { tab: el.dataset.tab || "areas" };
+        this._render();
+        break;
+      case "close-manage":
+        this._manageModal = null;
+        this._render();
+        break;
+      case "set-manage-tab":
+        if (this._manageModal) {
+          this._manageModal.tab = el.dataset.tab;
+          this._render();
+        }
+        break;
+      case "toggle-select-mode":
+        this._selectMode = !this._selectMode;
+        if (!this._selectMode) this._selectedIds.clear();
+        this._render();
+        break;
+      case "toggle-select-device":
+        ev.stopPropagation();
+        this._toggleSelectDevice(el.dataset.deviceId);
+        break;
+      case "select-all-visible": {
+        const filtered = this._getFilteredDevices();
+        const allSelected = filtered.length > 0 && filtered.every((d) => this._selectedIds.has(d.id));
+        if (allSelected) {
+          for (const d of filtered) this._selectedIds.delete(d.id);
+        } else {
+          for (const d of filtered) this._selectedIds.add(d.id);
+          this._selectMode = true;
+        }
+        this._render();
+        break;
+      }
+      case "select-group": {
+        const ids = (el.dataset.ids || "").split(",").filter(Boolean);
+        const allSel = ids.length > 0 && ids.every((id) => this._selectedIds.has(id));
+        for (const id of ids) {
+          if (allSel) this._selectedIds.delete(id);
+          else this._selectedIds.add(id);
+        }
+        if (this._selectedIds.size > 0) this._selectMode = true;
+        this._render();
+        break;
+      }
+      case "clear-selection":
+        this._selectedIds.clear();
+        this._selectMode = false;
+        this._render();
+        break;
+      case "batch-open-area":
+        this._batchModal = { kind: "area", areaId: this._walkAreaId && this._walkAreaId !== "__PICK__" ? this._walkAreaId : "" };
+        this._render();
+        break;
+      case "batch-pick-area":
+        if (this._batchModal) {
+          this._batchModal.areaId = el.dataset.areaId;
+          this._render();
+        }
+        break;
+      case "batch-submit-area":
+        await this._executeBatchArea(this._batchModal?.areaId || "");
+        break;
+      case "batch-open-label":
+        this._batchModal = { kind: "label", mode: "add", labels: new Set() };
+        this._render();
+        break;
+      case "batch-set-label-mode":
+        if (this._batchModal) {
+          this._batchModal.mode = el.dataset.mode;
+          this._render();
+        }
+        break;
+      case "batch-toggle-label":
+        if (this._batchModal) {
+          const lid = el.dataset.labelId;
+          if (this._batchModal.labels.has(lid)) this._batchModal.labels.delete(lid);
+          else this._batchModal.labels.add(lid);
+          this._render();
+        }
+        break;
+      case "batch-submit-label":
+        if (this._batchModal) {
+          await this._executeBatchLabels(this._batchModal.mode, this._batchModal.labels);
+        }
+        break;
+      case "close-batch-modal":
+        this._batchModal = null;
+        this._render();
+        break;
+      case "batch-assist-on":
+        await this._executeBatchAssist(true);
+        break;
+      case "batch-assist-off":
+        await this._executeBatchAssist(false);
+        break;
+      case "batch-hide-identify":
+        await this._executeBatchHideIdentify();
+        break;
+      case "batch-ai-polish":
+        await this._openAiModal("batch", Array.from(this._selectedIds));
+        break;
+      case "ai-suggest-single":
+        if (this._editor) await this._openAiModal("editor", [this._editor.deviceId]);
+        break;
+      case "close-ai-modal":
+        this._aiModal = null;
+        this._render();
+        break;
+      case "ai-run":
+        await this._runAiRequest();
+        break;
+      case "ai-toggle-diff":
+        if (this._aiModal) {
+          const d = this._aiModal.diffs[Number(el.dataset.idx)];
+          if (d) d.checked = !d.checked;
+          this._render();
+        }
+        break;
+      case "ai-apply":
+        await this._applyAiDiffs();
+        break;
       case "restore-all":
         await this._restoreAllActiveTests();
         break;
@@ -2712,8 +2149,33 @@ export class QuickOnboardPanel extends HTMLElement {
         this._render();
         break;
       case "open-area-modal":
-        this._areaModal = { name: "", icon: "mdi:sofa", aliases: "", labels: new Set() };
+        this._areaModal = {
+          editAreaId: null,
+          name: "",
+          icon: "mdi:sofa",
+          aliases: "",
+          floorId: "",
+          labels: new Set(),
+        };
         this._render();
+        break;
+      case "edit-area": {
+        const a = this._getAreaById(el.dataset.areaId);
+        if (a) {
+          this._areaModal = {
+            editAreaId: a.area_id,
+            name: a.name || "",
+            icon: a.icon || "",
+            aliases: (a.aliases || []).join(", "),
+            floorId: a.floor_id || "",
+            labels: new Set(a.labels || []),
+          };
+          this._render();
+        }
+        break;
+      }
+      case "delete-area":
+        this._promptDeleteArea(el.dataset.areaId);
         break;
       case "close-area-modal":
         this._areaModal = null;
@@ -2728,11 +2190,28 @@ export class QuickOnboardPanel extends HTMLElement {
         }
         break;
       case "submit-area":
-        await this._submitNewArea();
+        await this._submitAreaModal();
         break;
       case "open-label-modal":
-        this._labelModal = { name: "", color: "blue", icon: "mdi:tag", description: "" };
+        this._labelModal = { editLabelId: null, name: "", color: "blue", icon: "mdi:tag", description: "" };
         this._render();
+        break;
+      case "edit-label": {
+        const l = this._getLabelById(el.dataset.labelId);
+        if (l) {
+          this._labelModal = {
+            editLabelId: l.label_id,
+            name: l.name || "",
+            color: l.color || "blue",
+            icon: l.icon || "",
+            description: l.description || "",
+          };
+          this._render();
+        }
+        break;
+      }
+      case "delete-label":
+        this._promptDeleteLabel(el.dataset.labelId);
         break;
       case "close-label-modal":
         this._labelModal = null;
@@ -2745,27 +2224,62 @@ export class QuickOnboardPanel extends HTMLElement {
         }
         break;
       case "submit-label":
-        await this._submitNewLabel();
+        await this._submitLabelModal();
         break;
-      case "open-export":
-        this._exportModal = { scope: "visible" };
+      case "open-yaml":
+        this._yamlModal = {
+          tab: el.dataset.tab || "export",
+          scope: "visible",
+          importText: "",
+          parsedDiff: null,
+          parseError: null,
+        };
         this._render();
         break;
-      case "close-export":
-        this._exportModal = null;
+      case "close-yaml":
+        this._yamlModal = null;
         this._render();
+        break;
+      case "set-yaml-tab":
+        if (this._yamlModal) {
+          this._yamlModal.tab = el.dataset.tab;
+          this._render();
+        }
         break;
       case "set-export-scope":
-        if (this._exportModal) {
-          this._exportModal.scope = el.dataset.scope;
+        if (this._yamlModal) {
+          this._yamlModal.scope = el.dataset.scope;
           this._render();
         }
         break;
       case "copy-yaml":
-        await this._copyText(this._generateDevicesYaml(this._exportModal?.scope || "visible"));
+        await this._copyText(this._generateDevicesYaml(this._yamlModal?.scope || "visible"));
         break;
       case "download-yaml":
-        this._downloadYaml(this._generateDevicesYaml(this._exportModal?.scope || "visible"));
+        this._downloadYaml(this._generateDevicesYaml(this._yamlModal?.scope || "visible"));
+        break;
+      case "trigger-yaml-upload":
+        this.shadowRoot?.querySelector('input[data-field="yaml-file-input"]')?.click();
+        break;
+      case "parse-yaml-import":
+        this._parseYamlImport();
+        break;
+      case "yaml-toggle-diff":
+        if (this._yamlModal?.parsedDiff) {
+          const item = this._yamlModal.parsedDiff.diffs[Number(el.dataset.idx)];
+          if (item) item.checked = !item.checked;
+          this._render();
+        }
+        break;
+      case "yaml-toggle-rename":
+        if (this._yamlModal?.parsedDiff) {
+          const item = this._yamlModal.parsedDiff.diffs[Number(el.dataset.idx)];
+          if (item) item.allowEntityIdRename = !item.allowEntityIdRename;
+          this._render();
+        }
+        break;
+      case "apply-yaml-import":
+        await this._applyYamlImport();
         break;
       case "flash-light":
         await this._flashLight(el.dataset.entityId);
@@ -2779,12 +2293,28 @@ export class QuickOnboardPanel extends HTMLElement {
       case "test-switch":
         this._promptTestSwitch(el.dataset.entityId, el.dataset.name);
         break;
+      case "card-head-click":
+        if (this._selectMode) {
+          this._toggleSelectDevice(el.dataset.deviceId);
+        } else {
+          await this._openEditor(el.dataset.deviceId, false);
+        }
+        break;
       case "open-editor":
         await this._openEditor(el.dataset.deviceId, false);
         break;
       case "close-editor":
         if (!this._saving) {
           this._editor = null;
+          this._render();
+        }
+        break;
+      case "editor-revert-smart":
+        this._revertSmartPrefill();
+        break;
+      case "editor-toggle-advanced":
+        if (this._editor) {
+          this._editor.advancedOpen = !this._editor.advancedOpen;
           this._render();
         }
         break;
@@ -2960,6 +2490,9 @@ export class QuickOnboardPanel extends HTMLElement {
       case "label-desc":
         if (this._labelModal) this._labelModal.description = el.value;
         break;
+      case "yaml-import-text":
+        if (this._yamlModal) this._yamlModal.importText = el.value;
+        break;
       default:
         break;
     }
@@ -2971,6 +2504,10 @@ export class QuickOnboardPanel extends HTMLElement {
     if (!field) return;
 
     switch (field) {
+      case "walk-area-select":
+        this._walkAreaId = el.value;
+        this._render();
+        break;
       case "integration-filter":
         this._integrationFilter = el.value;
         this._render();
@@ -2979,14 +2516,37 @@ export class QuickOnboardPanel extends HTMLElement {
         this._modelFilter = el.value;
         this._render();
         break;
-      case "group-by-model":
-        this._groupByModel = el.checked;
+      case "group-by":
+        this._groupBy = el.value;
         this._render();
         break;
       case "hide-virtual":
         this._hideVirtual = el.checked;
+        this._recomputeAudit();
         this._render();
         break;
+      case "area-floor":
+        if (this._areaModal) this._areaModal.floorId = el.value;
+        break;
+      case "ai-agent-select":
+        if (this._aiModal) {
+          this._aiModal.selectedAgentId = el.value;
+          saveAgentId(el.value);
+          this._render();
+        }
+        break;
+      case "yaml-file-input": {
+        const file = el.files?.[0];
+        if (file && this._yamlModal) {
+          const reader = new FileReader();
+          reader.onload = () => {
+            this._yamlModal.importText = String(reader.result || "");
+            this._parseYamlImport();
+          };
+          reader.readAsText(file);
+        }
+        break;
+      }
       case "editor-auto-hide-identify":
         if (this._editor) {
           this._editor.autoHideIdentify = el.checked;
@@ -3085,11 +2645,13 @@ export class QuickOnboardPanel extends HTMLElement {
     const needs = this._isDeviceNeedsSetup(device);
     const area = this._getAreaById(device.area_id);
     const caps = this._getDeviceQuickCaps(device.id);
+    const cat = getDeviceCategory(caps.ents);
+    const liveBadges = this._getDeviceLiveBadges(caps.ents);
     const entitySummary = this._formatEntitySummary(caps.ents);
+    const isSelected = this._selectedIds.has(device.id);
 
     const metaParts = [device.model, this._getDeviceIntegrationLabel(device), entitySummary].filter(Boolean);
 
-    // Collect up to 4 labels cleanly
     const labelIds = new Set(device.labels || []);
     for (const e of caps.ents) {
       for (const lid of e.labels || []) labelIds.add(lid);
@@ -3104,7 +2666,6 @@ export class QuickOnboardPanel extends HTMLElement {
       })
       .join("");
 
-    // Quick hardware test actions (clean tonal buttons, zero clutter)
     const quickButtons = [];
     if (caps.lights[0]) {
       const lid = caps.lights[0].entity_id;
@@ -3132,21 +2693,43 @@ export class QuickOnboardPanel extends HTMLElement {
     }
 
     return `
-      <article class="qo-card">
-        <div class="qo-card-head" data-action="open-editor" data-device-id="${escapeHtml(device.id)}">
-          <div class="qo-card-title-group">
-            <div class="qo-card-name">
-              <span class="qo-status-dot ${needs ? "todo" : "done"}"></span>
-              <span>${escapeHtml(displayName)}</span>
+      <article class="qo-card ${isSelected ? "selected" : ""}">
+        <div class="qo-card-head" data-action="card-head-click" data-device-id="${escapeHtml(device.id)}">
+          <div class="qo-card-lead">
+            ${
+              this._selectMode
+                ? `<button type="button" class="qo-check-btn ${isSelected ? "checked" : ""}" data-action="toggle-select-device" data-device-id="${escapeHtml(device.id)}" aria-label="Select">${icon("check")}</button>`
+                : ""
+            }
+            <span class="qo-cat-badge ${cat.cssClass}">${icon(cat.iconName)}</span>
+            <div class="qo-card-title-group">
+              <div class="qo-card-name">
+                <span class="qo-status-dot ${needs ? "todo" : "done"}"></span>
+                <span>${escapeHtml(displayName)}</span>
+              </div>
+              <div class="qo-card-meta">${escapeHtml(metaParts.join(" · "))}</div>
             </div>
-            <div class="qo-card-meta">${escapeHtml(metaParts.join(" · "))}</div>
           </div>
           <span class="qo-area-tag ${area ? "" : "empty"}">
             ${area ? escapeHtml(area.name) : escapeHtml(t.unassignedArea)}
           </span>
         </div>
 
-        ${labelChips ? `<div class="qo-tags-row">${labelChips}</div>` : ""}
+        ${
+          liveBadges.length > 0 || labelChips
+            ? `<div class="qo-card-badges">
+                ${liveBadges
+                  .map(
+                    (b) =>
+                      `<span class="qo-live-pill ${escapeHtml(b.cls)}" ${
+                        b.entityId ? `data-live-state="${escapeHtml(b.entityId)}"` : ""
+                      }>${escapeHtml(b.text)}</span>`
+                  )
+                  .join("")}
+                ${labelChips}
+              </div>`
+            : ""
+        }
 
         <div class="qo-card-footer">
           <div class="qo-card-quick">${quickButtons.join("")}</div>
@@ -3157,36 +2740,94 @@ export class QuickOnboardPanel extends HTMLElement {
       </article>`;
   }
 
+  _renderGroupSection(title, list) {
+    const idsCsv = list.map((d) => d.id).join(",");
+    return `
+      <div class="qo-group-title">
+        <span>${escapeHtml(title)}</span>
+        <div class="qo-group-right">
+          ${
+            this._selectMode
+              ? `<button type="button" class="qo-btn qo-btn-ghost qo-btn-sm" data-action="select-group" data-ids="${escapeHtml(idsCsv)}">${escapeHtml(this._t.batchSelectGroup)}</button>`
+              : ""
+          }
+          <span>${list.length}</span>
+        </div>
+      </div>
+      <div class="qo-grid">${list.map((d) => this._renderDeviceCardHtml(d)).join("")}</div>`;
+  }
+
   _renderDevicesSectionHtml(filtered) {
     if (filtered.length === 0) {
       return `<div class="qo-empty">${escapeHtml(this._t.noDevices)}</div>`;
     }
-    if (!this._groupByModel) {
-      return `<div class="qo-grid">${filtered.map((d) => this._renderDeviceCardHtml(d)).join("")}</div>`;
+
+    if (this._groupBy === "model") {
+      const groups = new Map();
+      for (const d of filtered) {
+        const key = (d.model || "").trim() || this._t.unknownModel;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(d);
+      }
+      return Array.from(groups.entries())
+        .sort((a, b) => b[1].length - a[1].length)
+        .map(([model, list]) => this._renderGroupSection(model, list))
+        .join("");
     }
-    const groups = new Map();
-    for (const d of filtered) {
-      const key = (d.model || "").trim() || this._t.unknownModel;
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(d);
+
+    if (this._groupBy === "room") {
+      const byArea = new Map();
+      for (const d of filtered) {
+        const key = this._getAreaById(d.area_id) ? d.area_id : "__UNASSIGNED__";
+        if (!byArea.has(key)) byArea.set(key, []);
+        byArea.get(key).push(d);
+      }
+
+      const chunks = [];
+      // Unassigned always at top for fast onboarding
+      if (byArea.has("__UNASSIGNED__")) {
+        chunks.push(this._renderGroupSection(this._t.unassignedArea, byArea.get("__UNASSIGNED__")));
+        byArea.delete("__UNASSIGNED__");
+      }
+
+      if (this._floors.length > 0) {
+        const sortedFloors = [...this._floors].sort((a, b) => (a.level ?? 0) - (b.level ?? 0));
+        const usedAreas = new Set();
+        for (const fl of sortedFloors) {
+          const floorAreas = this._areas.filter((a) => a.floor_id === fl.floor_id && byArea.has(a.area_id));
+          if (floorAreas.length === 0) continue;
+          chunks.push(`<div class="qo-floor-title">${icon("floor")}<span>${escapeHtml(fl.name)}</span></div>`);
+          for (const a of floorAreas) {
+            usedAreas.add(a.area_id);
+            chunks.push(this._renderGroupSection(a.name, byArea.get(a.area_id)));
+          }
+        }
+        const remAreas = this._areas.filter((a) => !usedAreas.has(a.area_id) && byArea.has(a.area_id));
+        if (remAreas.length > 0) {
+          if (chunks.length > 0) {
+            chunks.push(`<div class="qo-floor-title">${icon("room")}<span>${escapeHtml(this._t.unassignedFloor)}</span></div>`);
+          }
+          for (const a of remAreas) {
+            chunks.push(this._renderGroupSection(a.name, byArea.get(a.area_id)));
+          }
+        }
+      } else {
+        for (const a of this._areas) {
+          if (byArea.has(a.area_id)) chunks.push(this._renderGroupSection(a.name, byArea.get(a.area_id)));
+        }
+      }
+      return chunks.join("");
     }
-    return Array.from(groups.entries())
-      .sort((a, b) => b[1].length - a[1].length)
-      .map(
-        ([model, list]) => `
-        <div class="qo-group-title">
-          <span>${escapeHtml(model)}</span>
-          <span>${list.length}</span>
-        </div>
-        <div class="qo-grid">${list.map((d) => this._renderDeviceCardHtml(d)).join("")}</div>`
-      )
-      .join("");
+
+    return `<div class="qo-grid">${filtered.map((d) => this._renderDeviceCardHtml(d)).join("")}</div>`;
   }
 
   _renderDeviceListOnly() {
     const slot = this.shadowRoot?.querySelector("#qo-device-list");
     if (slot) slot.innerHTML = this._renderDevicesSectionHtml(this._getFilteredDevices());
   }
+
+  // -------------------- Modals Render --------------------
 
   _renderEditorModalHtml() {
     const draft = this._editor;
@@ -3196,6 +2837,7 @@ export class QuickOnboardPanel extends HTMLElement {
     const caps = this._getDeviceQuickCaps(dev.id);
     const activeEntities = draft.entities.map((ent, idx) => ({ ent, idx })).filter(({ ent }) => !ent.disabled);
     const disabledEntities = draft.entities.map((ent, idx) => ({ ent, idx })).filter(({ ent }) => ent.disabled);
+    const primaryItem = activeEntities.find(({ ent }) => !ent.isIdentify) || activeEntities[0] || null;
 
     const headerQuick = [];
     if (caps.lights[0]) {
@@ -3322,11 +2964,24 @@ export class QuickOnboardPanel extends HTMLElement {
             </div>
             <div class="qo-card-quick">
               ${headerQuick.join("")}
+              <button class="qo-btn qo-btn-ai qo-btn-sm" data-action="ai-suggest-single">${icon("sparkles")}${escapeHtml(t.aiSuggestBtn)}</button>
               <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-editor" aria-label="Close">${icon("close")}</button>
             </div>
           </div>
 
           <div class="qo-sheet-body">
+            ${
+              draft.smartPrefilled
+                ? `<div class="qo-smart-bar">
+                    <div class="qo-smart-info">
+                      <span class="qo-smart-title">${icon("sparkles")}${escapeHtml(t.smartBannerTitle)}</span>
+                      <span class="qo-smart-reasons">${escapeHtml(draft.smartReasons.join(" · "))}</span>
+                    </div>
+                    <button type="button" class="qo-btn qo-btn-ghost qo-btn-sm" data-action="editor-revert-smart">${icon("undo")}${escapeHtml(t.smartRestoreBtn)}</button>
+                  </div>`
+                : ""
+            }
+
             <div class="qo-section">
               <div class="qo-section-head">
                 <span class="qo-section-title">${escapeHtml(t.editorRoom)}</span>
@@ -3362,8 +3017,47 @@ export class QuickOnboardPanel extends HTMLElement {
                   }
                 </div>
               </div>
+
               ${
-                this._labels.length > 0
+                !draft.advancedOpen && primaryItem
+                  ? `
+                    ${
+                      this._labels.length > 0
+                        ? `<div class="qo-field">
+                            <label class="qo-label">${escapeHtml(t.editorQuickLabelsLabel)}</label>
+                            <div class="qo-tags-row">${this._renderLabelChips(primaryItem.ent.labels, "editor-toggle-entity-label", `data-idx="${primaryItem.idx}"`)}</div>
+                          </div>`
+                        : ""
+                    }
+                    <div class="qo-entity-toggles">
+                      ${
+                        this._exposeApiSupported
+                          ? this._renderToggleSwitch({
+                              field: "editor-entity-assist",
+                              idx: primaryItem.idx,
+                              checked: primaryItem.ent.assistExpose && !primaryItem.ent.hidden,
+                              disabled: primaryItem.ent.hidden || primaryItem.ent.disabled,
+                              label: escapeHtml(t.editorQuickAssistLabel),
+                            })
+                          : ""
+                      }
+                      ${
+                        getDomain(primaryItem.ent.origEntityId) === "switch"
+                          ? `<button type="button" class="qo-btn qo-btn-sm qo-btn-success" data-action="editor-always-on-guard" data-idx="${primaryItem.idx}">${icon("shield")}${escapeHtml(t.alwaysOnGuard)}</button>`
+                          : ""
+                      }
+                    </div>
+                    ${
+                      draft.entities.some((e) => e.isIdentify)
+                        ? this._renderToggleSwitch({
+                            field: "editor-auto-hide-identify",
+                            checked: draft.autoHideIdentify,
+                            label: escapeHtml(t.autoHideIdentify),
+                          })
+                        : ""
+                    }
+                  `
+                  : this._labels.length > 0
                   ? `<div class="qo-field">
                       <label class="qo-label">${escapeHtml(t.deviceLabelsLabel)}</label>
                       <div class="qo-tags-row">${this._renderLabelChips(draft.deviceLabels, "editor-toggle-device-label")}</div>
@@ -3372,50 +3066,59 @@ export class QuickOnboardPanel extends HTMLElement {
               }
             </div>
 
-            <div class="qo-section">
-              <div class="qo-section-head">
-                <span class="qo-section-title">${escapeHtml(t.editorEntities)}</span>
-                <div class="qo-segmented">
-                  <button type="button" class="qo-seg-btn ${draft.strategy === "smart" ? "active" : ""}" data-action="editor-set-strategy" data-strategy="smart">${escapeHtml(t.strategySmart)}</button>
-                  <button type="button" class="qo-seg-btn ${draft.strategy === "keep" ? "active" : ""}" data-action="editor-set-strategy" data-strategy="keep">${escapeHtml(t.strategyKeep)}</button>
-                  <button type="button" class="qo-seg-btn ${draft.strategy === "manual" ? "active" : ""}" data-action="editor-set-strategy" data-strategy="manual">${escapeHtml(t.strategyManual)}</button>
-                </div>
-              </div>
+            <button type="button" class="qo-btn qo-accordion-btn" data-action="editor-toggle-advanced">
+              <span>${escapeHtml(draft.advancedOpen ? t.collapseAdvanced : t.expandAdvanced)}</span>
+              ${icon(draft.advancedOpen ? "chevronUp" : "chevronDown")}
+            </button>
 
-              ${
-                draft.entityIdLocked
-                  ? `<div class="qo-callout">
-                      <span>${escapeHtml(t.lockedBanner)}</span>
-                      <button type="button" class="qo-btn qo-btn-sm qo-btn-warn" data-action="editor-unlock-ids">${icon("unlock")}${escapeHtml(t.unlockBtn)}</button>
-                    </div>`
-                  : ""
-              }
-
-              ${draft.isSinglePrimary ? `<div class="qo-hint">${escapeHtml(t.singlePrimaryHint)}</div>` : ""}
-
-              ${
-                draft.entities.some((e) => e.isIdentify)
-                  ? this._renderToggleSwitch({
-                      field: "editor-auto-hide-identify",
-                      checked: draft.autoHideIdentify,
-                      label: escapeHtml(t.autoHideIdentify),
-                    })
-                  : ""
-              }
-
-              ${activeEntities.map(renderEntityRow).join("")}
-
-              ${
-                disabledEntities.length > 0
-                  ? `<div>
-                      <button type="button" class="qo-btn qo-btn-ghost qo-btn-sm" data-action="toggle-disabled-entities">
-                        ${escapeHtml(this._showDisabledEntities ? t.hideDisabled : t.showDisabled(disabledEntities.length))}
-                      </button>
+            ${
+              draft.advancedOpen
+                ? `<div class="qo-section">
+                    <div class="qo-section-head">
+                      <span class="qo-section-title">${escapeHtml(t.editorEntities)}</span>
+                      <div class="qo-segmented">
+                        <button type="button" class="qo-seg-btn ${draft.strategy === "smart" ? "active" : ""}" data-action="editor-set-strategy" data-strategy="smart">${escapeHtml(t.strategySmart)}</button>
+                        <button type="button" class="qo-seg-btn ${draft.strategy === "keep" ? "active" : ""}" data-action="editor-set-strategy" data-strategy="keep">${escapeHtml(t.strategyKeep)}</button>
+                        <button type="button" class="qo-seg-btn ${draft.strategy === "manual" ? "active" : ""}" data-action="editor-set-strategy" data-strategy="manual">${escapeHtml(t.strategyManual)}</button>
+                      </div>
                     </div>
-                    ${this._showDisabledEntities ? disabledEntities.map(renderEntityRow).join("") : ""}`
-                  : ""
-              }
-            </div>
+
+                    ${
+                      draft.entityIdLocked
+                        ? `<div class="qo-callout">
+                            <span>${escapeHtml(t.lockedBanner)}</span>
+                            <button type="button" class="qo-btn qo-btn-sm qo-btn-warn" data-action="editor-unlock-ids">${icon("unlock")}${escapeHtml(t.unlockBtn)}</button>
+                          </div>`
+                        : ""
+                    }
+
+                    ${draft.isSinglePrimary ? `<div class="qo-hint">${escapeHtml(t.singlePrimaryHint)}</div>` : ""}
+
+                    ${
+                      draft.entities.some((e) => e.isIdentify)
+                        ? this._renderToggleSwitch({
+                            field: "editor-auto-hide-identify",
+                            checked: draft.autoHideIdentify,
+                            label: escapeHtml(t.autoHideIdentify),
+                          })
+                        : ""
+                    }
+
+                    ${activeEntities.map(renderEntityRow).join("")}
+
+                    ${
+                      disabledEntities.length > 0
+                        ? `<div>
+                            <button type="button" class="qo-btn qo-btn-ghost qo-btn-sm" data-action="toggle-disabled-entities">
+                              ${escapeHtml(this._showDisabledEntities ? t.hideDisabled : t.showDisabled(disabledEntities.length))}
+                            </button>
+                          </div>
+                          ${this._showDisabledEntities ? disabledEntities.map(renderEntityRow).join("") : ""}`
+                        : ""
+                    }
+                  </div>`
+                : ""
+            }
           </div>
 
           <div class="qo-sheet-footer">
@@ -3442,14 +3145,285 @@ export class QuickOnboardPanel extends HTMLElement {
       </div>`;
   }
 
-  _renderAreaModalHtml() {
-    if (!this._areaModal) return "";
+  _renderAiModalHtml() {
+    const m = this._aiModal;
+    if (!m) return "";
     const t = this._t;
+    const selectedCount = m.diffs.filter((d) => d.checked).length;
+    const hasExternalAgent = m.agents.some((a) => !a.isBuiltIn);
+
+    return `
+      <div class="qo-backdrop">
+        <div class="qo-sheet qo-sheet-md" role="dialog" aria-modal="true">
+          <div class="qo-sheet-header">
+            <h3 class="qo-sheet-title">${icon("sparkles")} ${escapeHtml(t.aiModalTitle)}</h3>
+            <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-ai-modal">${icon("close")}</button>
+          </div>
+          <div class="qo-sheet-body">
+            <div class="qo-field">
+              <label class="qo-label">${escapeHtml(t.aiAgentLabel)}</label>
+              <div class="qo-field-row">
+                <select class="qo-select" style="max-width:none;flex:1" data-field="ai-agent-select">
+                  ${m.agents
+                    .map(
+                      (a) =>
+                        `<option value="${escapeHtml(a.id)}" ${m.selectedAgentId === a.id ? "selected" : ""}>${escapeHtml(a.name)}${a.isBuiltIn ? ` (${t.aiAgentBuiltInTag})` : ""}</option>`
+                    )
+                    .join("")}
+                </select>
+                <button type="button" class="qo-btn qo-btn-ai" data-action="ai-run" ${m.loading ? "disabled" : ""}>
+                  ${icon("sparkles")}${escapeHtml(m.loading ? t.aiLoading : t.aiSuggestBtn)}
+                </button>
+              </div>
+              ${!hasExternalAgent ? `<div class="qo-callout">${escapeHtml(t.aiNoAgentHint)}</div>` : ""}
+            </div>
+
+            ${m.error ? `<div class="qo-callout" style="background:var(--qo-error-soft);color:var(--qo-error);">${escapeHtml(m.error)}</div>` : ""}
+
+            ${
+              m.loading
+                ? `<div class="qo-empty">${escapeHtml(t.aiLoading)}</div>`
+                : m.hasRun && m.diffs.length === 0 && !m.error
+                ? `<div class="qo-empty">${escapeHtml(t.aiNoChanges)}</div>`
+                : m.diffs
+                    .map(
+                      (d, idx) => `
+                      <div class="qo-diff-card">
+                        <div class="qo-diff-head">
+                          <div style="display:flex;align-items:center;gap:8px;">
+                            <button type="button" class="qo-check-btn ${d.checked ? "checked" : ""}" data-action="ai-toggle-diff" data-idx="${idx}">${icon("check")}</button>
+                            <strong>${escapeHtml(d.currentName)}</strong>
+                          </div>
+                          ${d.suggestion.reason ? `<span class="qo-hint">${escapeHtml(d.suggestion.reason)}</span>` : ""}
+                        </div>
+                        ${d.changes
+                          .map(
+                            (ch) => `
+                            <div class="qo-diff-row">
+                              <span class="qo-diff-key">${escapeHtml(ch.field)}</span>
+                              <span class="qo-diff-old">${escapeHtml(ch.oldVal)}</span>
+                              <span class="qo-diff-arrow">→</span>
+                              <span class="qo-diff-new">${escapeHtml(ch.newVal)}</span>
+                            </div>`
+                          )
+                          .join("")}
+                      </div>`
+                    )
+                    .join("")
+            }
+          </div>
+          <div class="qo-sheet-footer">
+            <button class="qo-btn qo-btn-ghost" data-action="close-ai-modal">${escapeHtml(t.cancel)}</button>
+            <button class="qo-btn qo-btn-primary" data-action="ai-apply" ${selectedCount === 0 ? "disabled" : ""}>
+              ${escapeHtml(t.aiApplySelected(selectedCount))}
+            </button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  _renderAuditModalHtml() {
+    if (!this._auditModal) return "";
+    const t = this._t;
+    const res = this._auditResult;
+    const ruleMeta = {
+      risky_assist: { title: t.auditRuleAssist, desc: t.auditRuleAssistDesc },
+      unhidden_identify: { title: t.auditRuleIdentify, desc: t.auditRuleIdentifyDesc },
+      redundant_name: { title: t.auditRuleRedundant, desc: t.auditRuleRedundantDesc },
+      duplicate_name: { title: t.auditRuleDuplicate, desc: t.auditRuleDuplicateDesc },
+      low_battery: { title: t.auditRuleLowBattery, desc: t.auditRuleLowBatteryDesc },
+      offline: { title: t.auditRuleOffline, desc: t.auditRuleOfflineDesc },
+    };
+
+    return `
+      <div class="qo-backdrop">
+        <div class="qo-sheet qo-sheet-md" role="dialog" aria-modal="true">
+          <div class="qo-sheet-header">
+            <div>
+              <h3 class="qo-sheet-title">${icon("health")} ${escapeHtml(t.auditTitle)}</h3>
+              <div class="qo-sheet-sub">${escapeHtml(res.totalCount > 0 ? t.auditSummary(res.totalCount) : t.auditClean)}</div>
+            </div>
+            <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-audit">${icon("close")}</button>
+          </div>
+          <div class="qo-sheet-body">
+            ${
+              res.categories.length === 0
+                ? `<div class="qo-empty">${escapeHtml(t.auditClean)}</div>`
+                : res.categories
+                    .map((cat) => {
+                      const meta = ruleMeta[cat.id] || { title: cat.id, desc: "" };
+                      return `
+                        <div class="qo-audit-card">
+                          <div class="qo-audit-head">
+                            <div>
+                              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                                <span class="qo-sev-pill ${cat.severity}">${cat.severity}</span>
+                                <strong>${escapeHtml(meta.title)} (${cat.items.length})</strong>
+                              </div>
+                              <div class="qo-hint" style="margin-top:4px;">${escapeHtml(meta.desc)}</div>
+                            </div>
+                            ${
+                              cat.autoFixable
+                                ? `<button type="button" class="qo-btn qo-btn-primary qo-btn-sm" data-action="audit-fix" data-cat-id="${escapeHtml(cat.id)}">${escapeHtml(t.auditFixBtn(cat.items.length))}</button>`
+                                : ""
+                            }
+                          </div>
+                          <div class="qo-audit-items">
+                            ${cat.items
+                              .slice(0, 14)
+                              .map(
+                                (it) =>
+                                  `<button type="button" class="qo-audit-chip" data-action="audit-open-device" data-device-id="${escapeHtml(it.deviceId)}">${escapeHtml(it.deviceName)}${
+                                    typeof it.battery === "number" ? ` (${it.battery}%)` : ""
+                                  }</button>`
+                              )
+                              .join("")}
+                          </div>
+                        </div>`;
+                    })
+                    .join("")
+            }
+          </div>
+          <div class="qo-sheet-footer">
+            <button class="qo-btn qo-btn-ghost" data-action="close-audit">${escapeHtml(t.cancel)}</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  _renderManageModalHtml() {
+    if (!this._manageModal) return "";
+    const t = this._t;
+    const tab = this._manageModal.tab;
+    return `
+      <div class="qo-backdrop">
+        <div class="qo-sheet qo-sheet-md" role="dialog" aria-modal="true">
+          <div class="qo-sheet-header">
+            <h3 class="qo-sheet-title">${escapeHtml(t.manageTitle)}</h3>
+            <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-manage">${icon("close")}</button>
+          </div>
+          <div class="qo-sheet-body">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+              <div class="qo-tabs">
+                <button class="qo-tab ${tab === "areas" ? "active" : ""}" data-action="set-manage-tab" data-tab="areas">${escapeHtml(t.manageAreasTab)} (${this._areas.length})</button>
+                <button class="qo-tab ${tab === "labels" ? "active" : ""}" data-action="set-manage-tab" data-tab="labels">${escapeHtml(t.manageLabelsTab)} (${this._labels.length})</button>
+              </div>
+              <button class="qo-btn qo-btn-primary qo-btn-sm" data-action="${tab === "areas" ? "open-area-modal" : "open-label-modal"}">
+                ${icon("plus")}${escapeHtml(tab === "areas" ? t.newArea : t.newLabel)}
+              </button>
+            </div>
+
+            ${
+              tab === "areas"
+                ? this._areas
+                    .map((a) => {
+                      const fl = a.floor_id ? this._getFloorById(a.floor_id) : null;
+                      const cnt = this._devices.filter((d) => d.area_id === a.area_id).length;
+                      return `
+                        <div class="qo-manage-row">
+                          <div>
+                            <strong>${escapeHtml(a.name)}</strong>
+                            <div class="qo-manage-meta">${escapeHtml([fl?.name, `${cnt} devices`, (a.aliases || []).join(", ")].filter(Boolean).join(" · "))}</div>
+                          </div>
+                          <div class="qo-card-quick">
+                            <button class="qo-btn qo-btn-sm" data-action="edit-area" data-area-id="${escapeHtml(a.area_id)}">${icon("edit")}</button>
+                            <button class="qo-btn qo-btn-sm qo-btn-danger-soft" data-action="delete-area" data-area-id="${escapeHtml(a.area_id)}">${icon("trash")}</button>
+                          </div>
+                        </div>`;
+                    })
+                    .join("")
+                : this._labels
+                    .map((l) => {
+                      const col = resolveColor(l.color);
+                      return `
+                        <div class="qo-manage-row">
+                          <div style="display:flex;align-items:center;gap:10px;">
+                            <span class="qo-tag-dot" style="width:12px;height:12px;background:${col}"></span>
+                            <div>
+                              <strong>${escapeHtml(l.name)}</strong>
+                              <div class="qo-manage-meta">${escapeHtml([l.label_id, l.description].filter(Boolean).join(" · "))}</div>
+                            </div>
+                          </div>
+                          <div class="qo-card-quick">
+                            <button class="qo-btn qo-btn-sm" data-action="edit-label" data-label-id="${escapeHtml(l.label_id)}">${icon("edit")}</button>
+                            <button class="qo-btn qo-btn-sm qo-btn-danger-soft" data-action="delete-label" data-label-id="${escapeHtml(l.label_id)}">${icon("trash")}</button>
+                          </div>
+                        </div>`;
+                    })
+                    .join("")
+            }
+          </div>
+          <div class="qo-sheet-footer">
+            <button class="qo-btn qo-btn-ghost" data-action="close-manage">${escapeHtml(t.cancel)}</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  _renderBatchModalHtml() {
+    const m = this._batchModal;
+    if (!m) return "";
+    const t = this._t;
+    const n = this._selectedIds.size;
+
+    if (m.kind === "area") {
+      return `
+        <div class="qo-backdrop">
+          <div class="qo-sheet qo-sheet-sm" role="dialog" aria-modal="true">
+            <div class="qo-sheet-header">
+              <h3 class="qo-sheet-title">${escapeHtml(t.batchModalAreaTitle(n))}</h3>
+              <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-batch-modal">${icon("close")}</button>
+            </div>
+            <div class="qo-sheet-body">
+              <div class="qo-area-grid">
+                <button type="button" class="qo-area-pill ${m.areaId === "" ? "selected" : ""}" data-action="batch-pick-area" data-area-id="">${escapeHtml(t.unassignedArea)}</button>
+                ${this._areas
+                  .map(
+                    (a) =>
+                      `<button type="button" class="qo-area-pill ${m.areaId === a.area_id ? "selected" : ""}" data-action="batch-pick-area" data-area-id="${escapeHtml(a.area_id)}">${escapeHtml(a.name)}</button>`
+                  )
+                  .join("")}
+              </div>
+            </div>
+            <div class="qo-sheet-footer">
+              <button class="qo-btn qo-btn-ghost" data-action="close-batch-modal">${escapeHtml(t.cancel)}</button>
+              <button class="qo-btn qo-btn-primary" data-action="batch-submit-area">${escapeHtml(t.batchApplyBtn)}</button>
+            </div>
+          </div>
+        </div>`;
+    }
+
     return `
       <div class="qo-backdrop">
         <div class="qo-sheet qo-sheet-sm" role="dialog" aria-modal="true">
           <div class="qo-sheet-header">
-            <h3 class="qo-sheet-title">${escapeHtml(t.createAreaTitle)}</h3>
+            <h3 class="qo-sheet-title">${escapeHtml(t.batchModalLabelTitle(n))}</h3>
+            <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-batch-modal">${icon("close")}</button>
+          </div>
+          <div class="qo-sheet-body">
+            <div class="qo-tabs">
+              <button class="qo-tab ${m.mode === "add" ? "active" : ""}" data-action="batch-set-label-mode" data-mode="add">${escapeHtml(t.batchLabelModeAdd)}</button>
+              <button class="qo-tab ${m.mode === "remove" ? "active" : ""}" data-action="batch-set-label-mode" data-mode="remove">${escapeHtml(t.batchLabelModeRemove)}</button>
+            </div>
+            <div class="qo-tags-row">${this._renderLabelChips(m.labels, "batch-toggle-label")}</div>
+          </div>
+          <div class="qo-sheet-footer">
+            <button class="qo-btn qo-btn-ghost" data-action="close-batch-modal">${escapeHtml(t.cancel)}</button>
+            <button class="qo-btn qo-btn-primary" data-action="batch-submit-label" ${m.labels.size === 0 ? "disabled" : ""}>${escapeHtml(t.batchApplyBtn)}</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  _renderAreaModalHtml() {
+    if (!this._areaModal) return "";
+    const t = this._t;
+    const isEdit = Boolean(this._areaModal.editAreaId);
+    return `
+      <div class="qo-backdrop">
+        <div class="qo-sheet qo-sheet-sm" role="dialog" aria-modal="true">
+          <div class="qo-sheet-header">
+            <h3 class="qo-sheet-title">${escapeHtml(isEdit ? t.editAreaTitle : t.createAreaTitle)}</h3>
             <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-area-modal">${icon("close")}</button>
           </div>
           <div class="qo-sheet-body">
@@ -3457,6 +3431,22 @@ export class QuickOnboardPanel extends HTMLElement {
               <label class="qo-label">${escapeHtml(t.areaNameLabel)}</label>
               <input class="qo-input" type="text" data-field="area-name" value="${escapeHtml(this._areaModal.name)}" placeholder="${escapeHtml(t.areaNamePlaceholder)}" />
             </div>
+            ${
+              this._floors.length > 0
+                ? `<div class="qo-field">
+                    <label class="qo-label">${escapeHtml(t.floorLabel)}</label>
+                    <select class="qo-select" style="max-width:none;" data-field="area-floor">
+                      <option value="">${escapeHtml(t.noFloor)}</option>
+                      ${this._floors
+                        .map(
+                          (f) =>
+                            `<option value="${escapeHtml(f.floor_id)}" ${this._areaModal.floorId === f.floor_id ? "selected" : ""}>${escapeHtml(f.name)}</option>`
+                        )
+                        .join("")}
+                    </select>
+                  </div>`
+                : ""
+            }
             <div class="qo-field">
               <label class="qo-label">${escapeHtml(t.areaIconLabel)}</label>
               <input class="qo-input" type="text" data-field="area-icon" value="${escapeHtml(this._areaModal.icon)}" placeholder="mdi:sofa" />
@@ -3476,7 +3466,7 @@ export class QuickOnboardPanel extends HTMLElement {
           </div>
           <div class="qo-sheet-footer">
             <button class="qo-btn qo-btn-ghost" data-action="close-area-modal">${escapeHtml(t.cancel)}</button>
-            <button class="qo-btn qo-btn-primary" data-action="submit-area">${escapeHtml(t.createBtn)}</button>
+            <button class="qo-btn qo-btn-primary" data-action="submit-area">${escapeHtml(isEdit ? t.updateBtn : t.createBtn)}</button>
           </div>
         </div>
       </div>`;
@@ -3485,11 +3475,12 @@ export class QuickOnboardPanel extends HTMLElement {
   _renderLabelModalHtml() {
     if (!this._labelModal) return "";
     const t = this._t;
+    const isEdit = Boolean(this._labelModal.editLabelId);
     return `
       <div class="qo-backdrop">
         <div class="qo-sheet qo-sheet-sm" role="dialog" aria-modal="true">
           <div class="qo-sheet-header">
-            <h3 class="qo-sheet-title">${escapeHtml(t.createLabelTitle)}</h3>
+            <h3 class="qo-sheet-title">${escapeHtml(isEdit ? t.editLabelTitle : t.createLabelTitle)}</h3>
             <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-label-modal">${icon("close")}</button>
           </div>
           <div class="qo-sheet-body">
@@ -3517,38 +3508,110 @@ export class QuickOnboardPanel extends HTMLElement {
           </div>
           <div class="qo-sheet-footer">
             <button class="qo-btn qo-btn-ghost" data-action="close-label-modal">${escapeHtml(t.cancel)}</button>
-            <button class="qo-btn qo-btn-primary" data-action="submit-label">${escapeHtml(t.createBtn)}</button>
+            <button class="qo-btn qo-btn-primary" data-action="submit-label">${escapeHtml(isEdit ? t.updateBtn : t.createBtn)}</button>
           </div>
         </div>
       </div>`;
   }
 
-  _renderExportModalHtml() {
-    if (!this._exportModal) return "";
+  _renderYamlModalHtml() {
+    if (!this._yamlModal) return "";
     const t = this._t;
-    const scope = this._exportModal.scope;
-    const yamlText = this._generateDevicesYaml(scope);
+    const { tab, scope, importText, parsedDiff, parseError } = this._yamlModal;
+    const yamlText = tab === "export" ? this._generateDevicesYaml(scope) : "";
+    const selectedDiffCount = parsedDiff ? parsedDiff.diffs.filter((d) => d.checked).length : 0;
+
     return `
       <div class="qo-backdrop">
         <div class="qo-sheet" role="dialog" aria-modal="true">
           <div class="qo-sheet-header">
             <h3 class="qo-sheet-title">${escapeHtml(t.exportTitle)}</h3>
-            <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-export">${icon("close")}</button>
+            <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-yaml">${icon("close")}</button>
           </div>
           <div class="qo-sheet-body">
-            <div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
               <div class="qo-tabs">
-                <button class="qo-tab ${scope === "visible" ? "active" : ""}" data-action="set-export-scope" data-scope="visible">${escapeHtml(t.exportScopeAll)}</button>
-                <button class="qo-tab ${scope === "done" ? "active" : ""}" data-action="set-export-scope" data-scope="done">${escapeHtml(t.exportScopeDone)}</button>
+                <button class="qo-tab ${tab === "export" ? "active" : ""}" data-action="set-yaml-tab" data-tab="export">${icon("download")}${escapeHtml(t.exportYaml)}</button>
+                <button class="qo-tab ${tab === "import" ? "active" : ""}" data-action="set-yaml-tab" data-tab="import">${icon("upload")}${escapeHtml(t.importYaml)}</button>
               </div>
+              ${
+                tab === "export"
+                  ? `<div class="qo-tabs">
+                      <button class="qo-tab ${scope === "visible" ? "active" : ""}" data-action="set-export-scope" data-scope="visible">${escapeHtml(t.exportScopeAll)}</button>
+                      <button class="qo-tab ${scope === "done" ? "active" : ""}" data-action="set-export-scope" data-scope="done">${escapeHtml(t.exportScopeDone)}</button>
+                    </div>`
+                  : `<div class="qo-card-quick">
+                      <input type="file" accept=".yaml,.yml,.txt" style="display:none;" data-field="yaml-file-input" />
+                      <button class="qo-btn qo-btn-sm" data-action="trigger-yaml-upload">${icon("upload")}${escapeHtml(t.importUploadBtn)}</button>
+                      <button class="qo-btn qo-btn-primary qo-btn-sm" data-action="parse-yaml-import">${escapeHtml(t.importParseBtn)}</button>
+                    </div>`
+              }
             </div>
-            <pre class="qo-pre">${escapeHtml(yamlText)}</pre>
+
+            ${
+              tab === "export"
+                ? `<pre class="qo-pre">${escapeHtml(yamlText)}</pre>`
+                : `
+                  <textarea class="qo-textarea" data-field="yaml-import-text" placeholder="${escapeHtml(t.importPastePlaceholder)}">${escapeHtml(importText)}</textarea>
+                  ${parseError ? `<div class="qo-callout" style="background:var(--qo-error-soft);color:var(--qo-error);">${escapeHtml(parseError)}</div>` : ""}
+                  ${
+                    parsedDiff
+                      ? `
+                        ${parsedDiff.unmatched.length > 0 ? `<div class="qo-hint">${escapeHtml(t.importUnmatched(parsedDiff.unmatched.length))}</div>` : ""}
+                        ${
+                          parsedDiff.diffs.length === 0
+                            ? `<div class="qo-empty">${escapeHtml(t.importNoDiff)}</div>`
+                            : parsedDiff.diffs
+                                .map(
+                                  (item, idx) => `
+                                  <div class="qo-diff-card">
+                                    <div class="qo-diff-head">
+                                      <div style="display:flex;align-items:center;gap:8px;">
+                                        <button type="button" class="qo-check-btn ${item.checked ? "checked" : ""}" data-action="yaml-toggle-diff" data-idx="${idx}">${icon("check")}</button>
+                                        <strong>${escapeHtml(item.currentName)}</strong>
+                                      </div>
+                                      <span class="qo-hint">${item.changes.length} change(s)</span>
+                                    </div>
+                                    ${item.changes
+                                      .map(
+                                        (ch) => `
+                                        <div class="qo-diff-row">
+                                          <span class="qo-diff-key">${escapeHtml(ch.field)}</span>
+                                          <span class="qo-diff-old">${escapeHtml(ch.oldVal)}</span>
+                                          <span class="qo-diff-arrow">→</span>
+                                          <span class="qo-diff-new">${escapeHtml(ch.newVal)}</span>
+                                        </div>`
+                                      )
+                                      .join("")}
+                                    ${
+                                      item.hasEntityIdRename
+                                        ? `<div class="qo-diff-warn">
+                                            <span>${escapeHtml(t.importEntityIdWarn)}</span>
+                                            <button type="button" class="qo-btn qo-btn-sm ${item.allowEntityIdRename ? "qo-btn-warn" : ""}" data-action="yaml-toggle-rename" data-idx="${idx}">
+                                              ${item.allowEntityIdRename ? icon("unlock") : icon("lock")} entity_id
+                                            </button>
+                                          </div>`
+                                        : ""
+                                    }
+                                  </div>`
+                                )
+                                .join("")
+                        }
+                      `
+                      : ""
+                  }
+                `
+            }
           </div>
           <div class="qo-sheet-footer">
-            <button class="qo-btn qo-btn-ghost" data-action="close-export">${escapeHtml(t.cancel)}</button>
+            <button class="qo-btn qo-btn-ghost" data-action="close-yaml">${escapeHtml(t.cancel)}</button>
             <div class="qo-footer-right">
-              <button class="qo-btn" data-action="copy-yaml">${icon("copy")}${escapeHtml(t.copyYaml)}</button>
-              <button class="qo-btn qo-btn-primary" data-action="download-yaml">${icon("download")}${escapeHtml(t.downloadYaml)}</button>
+              ${
+                tab === "export"
+                  ? `<button class="qo-btn" data-action="copy-yaml">${icon("copy")}${escapeHtml(t.copyYaml)}</button>
+                     <button class="qo-btn qo-btn-primary" data-action="download-yaml">${icon("download")}${escapeHtml(t.downloadYaml)}</button>`
+                  : `<button class="qo-btn qo-btn-primary" data-action="apply-yaml-import" ${selectedDiffCount === 0 ? "disabled" : ""}>${escapeHtml(t.importApplyBtn(selectedDiffCount))}</button>`
+              }
             </div>
           </div>
         </div>
@@ -3575,8 +3638,35 @@ export class QuickOnboardPanel extends HTMLElement {
       </div>`;
   }
 
+  _renderBatchDockHtml() {
+    const n = this._selectedIds.size;
+    if (n === 0) return "";
+    const t = this._t;
+    return `
+      <div class="qo-batch-dock">
+        <span class="qo-batch-count">${icon("checkSquare")}${escapeHtml(t.batchSelectedCount(n))}</span>
+        <div class="qo-batch-actions">
+          <button class="qo-btn qo-btn-sm qo-btn-tonal" data-action="batch-open-area">${icon("room")}${escapeHtml(t.batchAreaBtn)}</button>
+          <button class="qo-btn qo-btn-sm qo-btn-tonal" data-action="batch-open-label">${icon("tag")}${escapeHtml(t.batchLabelBtn)}</button>
+          ${
+            this._exposeApiSupported
+              ? `<button class="qo-btn qo-btn-sm" data-action="batch-assist-on">${icon("mic")}${escapeHtml(t.batchAssistOnBtn)}</button>
+                 <button class="qo-btn qo-btn-sm" data-action="batch-assist-off">${icon("eyeOff")}${escapeHtml(t.batchAssistOffBtn)}</button>`
+              : ""
+          }
+          <button class="qo-btn qo-btn-sm" data-action="batch-hide-identify">${icon("bell")}${escapeHtml(t.batchHideIdentifyBtn)}</button>
+          <button class="qo-btn qo-btn-sm qo-btn-ai" data-action="batch-ai-polish">${icon("sparkles")}${escapeHtml(t.batchAiPolishBtn)}</button>
+          <button class="qo-btn qo-btn-sm qo-btn-ghost" data-action="clear-selection">${escapeHtml(t.batchClear)}</button>
+        </div>
+      </div>`;
+  }
+
   _render() {
     if (!this.shadowRoot) return;
+
+    // Capture scroll state so toggles & edits never jump to top!
+    const prevSheetScroll = this.shadowRoot.querySelector(".qo-sheet-body")?.scrollTop || 0;
+
     const t = this._t;
     const scoped = this._getScopedDevices();
     const needsCount = scoped.filter((d) => this._isDeviceNeedsSetup(d)).length;
@@ -3600,8 +3690,12 @@ export class QuickOnboardPanel extends HTMLElement {
     const activeFilterCount =
       (this._integrationFilter ? 1 : 0) +
       (this._modelFilter ? 1 : 0) +
-      (this._groupByModel ? 1 : 0) +
+      (this._groupBy !== "none" ? 1 : 0) +
       (!this._hideVirtual ? 1 : 0);
+
+    const walkArea = this._walkAreaId && this._walkAreaId !== "__PICK__" ? this._getAreaById(this._walkAreaId) : null;
+    const walkAreaDevices = walkArea ? scoped.filter((d) => d.area_id === walkArea.area_id) : [];
+    const walkAreaDone = walkAreaDevices.filter((d) => !this._isDeviceNeedsSetup(d)).length;
 
     this.shadowRoot.innerHTML = `
       <style>${STYLES}</style>
@@ -3614,18 +3708,35 @@ export class QuickOnboardPanel extends HTMLElement {
               <h1 class="qo-title">${escapeHtml(panelTitle)}</h1>
             </div>
             <div class="qo-header-actions">
-              <button class="qo-btn ${this._liveEnabled ? "qo-btn-live-on" : ""}" data-action="toggle-live">
+              <button class="qo-btn ${this._walkAreaId ? "qo-btn-tonal" : ""}" data-action="toggle-walk-mode" title="${escapeHtml(t.walkMode)}">
+                ${icon("walk")}
+                <span>${escapeHtml(walkArea ? t.walkModeActive(walkArea.name) : t.walkMode)}</span>
+              </button>
+              <button class="qo-btn ${this._liveEnabled ? "qo-btn-live-on" : ""}" data-action="toggle-live" title="${escapeHtml(t.liveListen)}">
                 ${this._liveEnabled ? `<span class="qo-pulse"></span>` : icon("radio")}
-                <span>${escapeHtml(this._liveEnabled ? t.liveListening : t.liveListen)}</span>
+                ${this._narrow ? "" : `<span>${escapeHtml(this._liveEnabled ? t.liveListening : t.liveListen)}</span>`}
               </button>
-              <button class="qo-btn qo-btn-ghost" data-action="open-area-modal" title="${escapeHtml(t.newArea)}">
-                ${icon("room")}${this._narrow ? "" : `<span>${escapeHtml(t.newArea)}</span>`}
+              <button class="qo-btn qo-btn-ghost" data-action="open-audit" title="${escapeHtml(t.auditBtn)}">
+                ${icon("health")}
+                ${this._narrow ? "" : `<span>${escapeHtml(t.auditBtn)}</span>`}
+                ${
+                  this._auditResult.totalCount > 0
+                    ? `<span class="qo-badge-num ${this._auditResult.highCount > 0 ? "danger" : ""}">${this._auditResult.totalCount}</span>`
+                    : ""
+                }
               </button>
-              <button class="qo-btn qo-btn-ghost" data-action="open-label-modal" title="${escapeHtml(t.newLabel)}">
-                ${icon("tag")}${this._narrow ? "" : `<span>${escapeHtml(t.newLabel)}</span>`}
+              ${
+                this._undo.size > 0
+                  ? `<button class="qo-btn qo-btn-tonal" data-action="undo-last" title="${escapeHtml(t.undoBtn)}">
+                      ${icon("undo")}${this._narrow ? `<span>${this._undo.size}</span>` : `<span>${escapeHtml(t.undoWithCount(this._undo.size))}</span>`}
+                    </button>`
+                  : ""
+              }
+              <button class="qo-btn qo-btn-ghost" data-action="open-manage" title="${escapeHtml(t.manageBtn)}">
+                ${icon("room")}${this._narrow ? "" : `<span>${escapeHtml(t.manageBtn)}</span>`}
               </button>
-              <button class="qo-btn qo-btn-ghost" data-action="open-export" title="${escapeHtml(t.exportYaml)}">
-                ${icon("download")}${this._narrow ? "" : `<span>${escapeHtml(t.exportYaml)}</span>`}
+              <button class="qo-btn qo-btn-ghost" data-action="open-yaml" title="${escapeHtml(t.yamlSyncBtn)}">
+                ${icon("download")}${this._narrow ? "" : `<span>${escapeHtml(t.yamlSyncBtn)}</span>`}
               </button>
               <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="refresh" title="${escapeHtml(t.refresh)}">
                 ${icon("refresh")}
@@ -3643,6 +3754,34 @@ export class QuickOnboardPanel extends HTMLElement {
               ? `<div class="qo-banner qo-banner-warn">
                   <span>${escapeHtml(t.activeFlashBanner(this._activeTests.size))}</span>
                   <button class="qo-btn qo-btn-sm qo-btn-warn" data-action="restore-all">${escapeHtml(t.restoreAll)}</button>
+                </div>`
+              : ""
+          }
+
+          ${
+            this._walkAreaId
+              ? `<div class="qo-banner qo-banner-walk">
+                  <div class="qo-walk-left">
+                    ${icon("walk")}
+                    <span>${escapeHtml(
+                      walkArea
+                        ? t.walkBannerHint(walkArea.name, walkAreaDone, walkAreaDevices.length)
+                        : t.walkSelectRoom
+                    )}</span>
+                  </div>
+                  <div class="qo-walk-right">
+                    <select class="qo-select qo-select-sm" data-field="walk-area-select">
+                      <option value="__PICK__">${escapeHtml(t.walkSelectRoom)}</option>
+                      ${this._areas
+                        .map(
+                          (a) =>
+                            `<option value="${escapeHtml(a.area_id)}" ${this._walkAreaId === a.area_id ? "selected" : ""}>${escapeHtml(a.name)}</option>`
+                        )
+                        .join("")}
+                    </select>
+                    <button class="qo-btn qo-btn-sm" data-action="open-area-modal">${icon("plus")}${escapeHtml(t.newArea)}</button>
+                    <button class="qo-btn qo-btn-ghost qo-btn-sm" data-action="exit-walk-mode">${escapeHtml(t.walkExit)}</button>
+                  </div>
                 </div>`
               : ""
           }
@@ -3689,6 +3828,16 @@ export class QuickOnboardPanel extends HTMLElement {
                   placeholder="${escapeHtml(t.searchPlaceholder)}" />
               </div>
 
+              <button class="qo-btn ${this._selectMode ? "qo-btn-tonal" : ""}" data-action="toggle-select-mode">
+                ${icon("checkSquare")}${escapeHtml(t.batchSelectBtn)}
+              </button>
+
+              ${
+                this._selectMode
+                  ? `<button class="qo-btn qo-btn-ghost qo-btn-sm" data-action="select-all-visible">${escapeHtml(t.batchSelectAll)}</button>`
+                  : ""
+              }
+
               ${
                 this._narrow
                   ? `<button class="qo-btn ${activeFilterCount > 0 ? "qo-btn-tonal" : ""}" data-action="toggle-filters">
@@ -3721,13 +3870,13 @@ export class QuickOnboardPanel extends HTMLElement {
                         .join("")}
                     </select>
 
+                    <select class="qo-select" data-field="group-by">
+                      <option value="none" ${this._groupBy === "none" ? "selected" : ""}>${escapeHtml(t.groupNone)}</option>
+                      <option value="room" ${this._groupBy === "room" ? "selected" : ""}>${escapeHtml(t.groupByRoom)}</option>
+                      <option value="model" ${this._groupBy === "model" ? "selected" : ""}>${escapeHtml(t.groupByModel)}</option>
+                    </select>
+
                     <div class="qo-filter-extras">
-                      ${this._renderToggleSwitch({
-                        field: "group-by-model",
-                        checked: this._groupByModel,
-                        label: escapeHtml(t.groupByModel),
-                        muted: true,
-                      })}
                       ${this._renderToggleSwitch({
                         field: "hide-virtual",
                         checked: this._hideVirtual,
@@ -3752,13 +3901,24 @@ export class QuickOnboardPanel extends HTMLElement {
         </main>
       </div>
 
+      ${this._renderBatchDockHtml()}
       ${this._renderEditorModalHtml()}
+      ${this._renderAiModalHtml()}
+      ${this._renderAuditModalHtml()}
+      ${this._renderManageModalHtml()}
+      ${this._renderBatchModalHtml()}
       ${this._renderAreaModalHtml()}
       ${this._renderLabelModalHtml()}
-      ${this._renderExportModalHtml()}
+      ${this._renderYamlModalHtml()}
       ${this._renderConfirmModalHtml()}
       <div class="qo-toast-wrap"></div>
     `;
+
+    // Restore modal scroll position cleanly
+    if (prevSheetScroll > 0) {
+      const nextSheet = this.shadowRoot.querySelector(".qo-sheet-body");
+      if (nextSheet) nextSheet.scrollTop = prevSheetScroll;
+    }
 
     this._renderToasts();
   }

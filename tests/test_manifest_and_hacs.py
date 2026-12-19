@@ -75,6 +75,17 @@ class TestManifestAndHacs(unittest.TestCase):
         js_text = FRONTEND_JS.read_text(encoding="utf-8")
         self.assertIn(f'customElements.define("{component_name}"', js_text)
 
+        # Ensure version parity across manifest.json, const.py, and frontend/constants.js
+        manifest = json.loads((COMPONENT_DIR / "manifest.json").read_text(encoding="utf-8"))
+        v_const = re.search(r'VERSION\s*=\s*"([^"]+)"', const_text)
+        self.assertIsNotNone(v_const, "VERSION missing in const.py")
+        self.assertEqual(manifest["version"], v_const.group(1))
+
+        fe_const = (COMPONENT_DIR / "frontend" / "constants.js").read_text(encoding="utf-8")
+        v_fe = re.search(r'PANEL_VERSION\s*=\s*"([^"]+)"', fe_const)
+        self.assertIsNotNone(v_fe, "PANEL_VERSION missing in frontend/constants.js")
+        self.assertEqual(manifest["version"], v_fe.group(1))
+
     def test_zero_personal_data_leakage(self) -> None:
         skip_dirs = {".git", "__pycache__", ".pytest_cache", "node_modules"}
         for path in REPO_ROOT.rglob("*"):
