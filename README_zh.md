@@ -47,7 +47,7 @@
 
 1. 打开 Home Assistant 中的 **HACS**。
 2. 点击右上角 `⋮` 菜单 → **自定义存储库（Custom repositories）**。
-3. 填入仓库地址：`https://github.com/YOUR_GITHUB_USERNAME/ha-quick-onboard`
+3. 填入仓库地址：`https://github.com/xiaojason1123-tech/ha-quick-onboard`
 4. 类别选择 **集成（Integration）** → 点击 **添加**。
 5. 搜索 **Quick Onboard** 并下载，重启 Home Assistant。
 6. 进入 **设置 → 设备与服务 → + 添加集成 → 搜索 Quick Onboard** 完成添加。

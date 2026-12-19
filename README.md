@@ -47,7 +47,7 @@ No external Docker containers, no Long-Lived Access Tokens, no `configuration.ya
 
 1. Open **HACS** in Home Assistant.
 2. Click the three-dot menu (`⋮`) in the top right → **Custom repositories**.
-3. Add repository URL: `https://github.com/YOUR_GITHUB_USERNAME/ha-quick-onboard`
+3. Add repository URL: `https://github.com/xiaojason1123-tech/ha-quick-onboard`
 4. Category: **Integration** → click **Add**.
 5. Search for **Quick Onboard**, click **Download**, and restart Home Assistant.
 6. Go to **Settings → Devices & Services → + Add Integration → Quick Onboard**.
