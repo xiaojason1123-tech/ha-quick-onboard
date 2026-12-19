@@ -2,7 +2,7 @@
  * Quick Onboard — Core constants, SVG icon set, and pure entity/device helpers.
  */
 
-export const PANEL_VERSION = "0.2.1";
+export const PANEL_VERSION = "0.2.2";
 
 export const VIRTUAL_INTEGRATIONS = new Set([
   "hassio",

@@ -1,5 +1,5 @@
 /**
- * Zero-dependency Node.js unit tests for Quick Onboard v0.2.1 frontend ES modules.
+ * Zero-dependency Node.js unit tests for Quick Onboard v0.2.2 frontend ES modules.
  * Run with: node --test tests/test_frontend_modules.mjs
  */
 
@@ -405,10 +405,14 @@ test("UndoManager reverses device, renamed entity_id, and Assist exposure cleanl
 
 // -------------------- Localization & Iconography Tests --------------------
 
-test("I18N zh and en have identical key parity", () => {
+test("I18N zh and en have identical key parity and callable switch helpers", () => {
   const zhKeys = Object.keys(I18N.zh).sort();
   const enKeys = Object.keys(I18N.en).sort();
   assert.deepEqual(zhKeys, enKeys);
+  assert.equal(I18N.zh.testSwitch(3), "试切 3s");
+  assert.equal(I18N.en.testSwitch(3), "Test 3s");
+  assert.ok(I18N.zh.justTriggered("关 → 开").includes("刚刚触发"));
+  assert.ok(I18N.zh.identifySentSwitch.includes("按键认亲"));
 });
 
 test("formatEntityState localizes switch on/off, light, button, event, and offline with valid icons", () => {

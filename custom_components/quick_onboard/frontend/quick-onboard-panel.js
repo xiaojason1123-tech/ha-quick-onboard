@@ -1,5 +1,5 @@
 /**
- * Quick Onboard v0.2.1 — Zero-dependency native Home Assistant Custom Panel
+ * Quick Onboard v0.2.2 — Zero-dependency native Home Assistant Custom Panel
  * Modular ES Module orchestrator:
  * - Refined card-grid UI with device category badges, live/health indicators & scroll preservation
  * - Room Walk Mode, Multi-Select Batch Workbench, and Layered Focused Editor
@@ -104,9 +104,12 @@ export class QuickOnboardPanel extends HTMLElement {
     this._liveEnabled = false;
     this._liveUnsub = null;
     this._liveEvents = [];
+    this._editorUnsub = null;
+    this._triggeredEntities = new Map(); // entityId -> { detail, timerId }
 
     // Active hardware test timers
     this._activeTests = new Map();
+    this._switchTestConfirmedSession = false;
 
     // Modals & Editor
     this._editor = null;
@@ -142,6 +145,8 @@ export class QuickOnboardPanel extends HTMLElement {
     this.shadowRoot.removeEventListener("change", this._boundChange);
     window.removeEventListener("keydown", this._boundKeyDown);
     this._stopLiveCatch();
+    this._stopEditorLiveListener();
+    this._clearTriggeredEntities();
     this._restoreAllActiveTests(true);
   }
 
@@ -198,10 +203,11 @@ export class QuickOnboardPanel extends HTMLElement {
     const undoable = Boolean(opts.undoable && this._undo.size > 0);
     this._toasts.push({ id, message, kind, undoable });
     this._renderToasts();
+    const duration = typeof opts.duration === "number" ? opts.duration : undoable ? 5500 : 3200;
     setTimeout(() => {
       this._toasts = this._toasts.filter((t) => t.id !== id);
       this._renderToasts();
-    }, undoable ? 5500 : 3200);
+    }, duration);
   }
 
   _renderToasts() {
@@ -419,6 +425,12 @@ export class QuickOnboardPanel extends HTMLElement {
       covers: ents.filter((e) => getDomain(e.entity_id) === "cover"),
       identifies: ents.filter((e) => isIdentifyEntity(e)),
       switches: ents.filter((e) => getDomain(e.entity_id) === "switch" && !e.hidden_by),
+      events: ents.filter(
+        (e) =>
+          !e.hidden_by &&
+          (getDomain(e.entity_id) === "event" ||
+            (getDomain(e.entity_id) === "sensor" && /_action$/i.test(e.entity_id)))
+      ),
       ents,
     };
   }
@@ -435,27 +447,53 @@ export class QuickOnboardPanel extends HTMLElement {
       return badges;
     }
 
-    // Primary state pill (shows clear ON/OFF + icon for lights, switches, covers, climate, fans, locks)
-    const mainEnt = primaries.find((e) =>
-      ["light", "switch", "cover", "climate", "fan", "lock"].includes(getDomain(e.entity_id))
-    );
-    if (mainEnt && states[mainEnt.entity_id]) {
-      const st = states[mainEnt.entity_id];
-      const dom = getDomain(mainEnt.entity_id);
-      const info = formatEntityState({
-        domain: dom,
-        state: st.state,
-        attributes: st.attributes,
-        lang,
-        compact: true,
-      });
-      if (info.text) {
-        badges.push({
-          text: info.text,
-          cls: info.tone,
-          iconName: info.iconName,
-          entityId: mainEnt.entity_id,
+    // Multi-gang wall switches: show compact per-gang ON/OFF status badges
+    const visibleSwitches = primaries.filter((e) => getDomain(e.entity_id) === "switch" && !e.hidden_by);
+    const hasLightOrCover = primaries.some((e) => ["light", "cover"].includes(getDomain(e.entity_id)));
+    if (!hasLightOrCover && visibleSwitches.length >= 2) {
+      visibleSwitches.slice(0, 4).forEach((sw, idx) => {
+        const st = states[sw.entity_id];
+        if (!st) return;
+        const info = formatEntityState({
+          domain: "switch",
+          state: st.state,
+          attributes: st.attributes,
+          lang,
+          compact: true,
         });
+        if (info.text) {
+          badges.push({
+            text: `${idx + 1} ${info.text}`,
+            cls: info.tone,
+            iconName: info.iconName,
+            entityId: sw.entity_id,
+            gangPrefix: String(idx + 1),
+          });
+        }
+      });
+    } else {
+      // Primary state pill (shows clear ON/OFF + icon for lights, switches, covers, climate, fans, locks)
+      const mainEnt = primaries.find((e) =>
+        ["light", "switch", "cover", "climate", "fan", "lock"].includes(getDomain(e.entity_id))
+      );
+      if (mainEnt && states[mainEnt.entity_id]) {
+        const st = states[mainEnt.entity_id];
+        const dom = getDomain(mainEnt.entity_id);
+        const info = formatEntityState({
+          domain: dom,
+          state: st.state,
+          attributes: st.attributes,
+          lang,
+          compact: true,
+        });
+        if (info.text) {
+          badges.push({
+            text: info.text,
+            cls: info.tone,
+            iconName: info.iconName,
+            entityId: mainEnt.entity_id,
+          });
+        }
       }
     }
 
@@ -620,25 +658,63 @@ export class QuickOnboardPanel extends HTMLElement {
     if (!this._hass || !entityId) return;
     try {
       await this._hass.callService("button", "press", { entity_id: entityId });
-      this._toast(this._t.identifySent, "success");
+      const regEnt = this._entities.find((e) => e.entity_id === entityId);
+      const caps = regEnt?.device_id ? this._getDeviceQuickCaps(regEnt.device_id) : null;
+      const isSwitchOrRemote =
+        caps &&
+        caps.lights.length === 0 &&
+        caps.covers.length === 0 &&
+        (caps.switches.length > 0 || caps.events.length > 0);
+      if (isSwitchOrRemote) {
+        this._toast(this._t.identifySentSwitch, "info", { duration: 5800 });
+      } else {
+        this._toast(this._t.identifySent, "success");
+      }
     } catch (err) {
       this._toast(`${err?.message || err}`, "error");
     }
   }
 
   _promptTestSwitch(entityId, labelName) {
+    if (!entityId) return;
+    // Allow immediate early restore if already testing this switch
+    if (this._activeTests.has(entityId)) {
+      this._executeTestSwitch(entityId);
+      return;
+    }
+    if (this._switchTestConfirmedSession) {
+      this._executeTestSwitch(entityId);
+      return;
+    }
+    const seconds = this._flashSeconds;
     this._confirmDialog = {
       title: this._t.confirmSwitchTitle,
-      body: this._t.confirmSwitchBody(labelName || entityId, entityId),
-      okLabel: this._t.confirmSwitchOk,
+      body: this._t.confirmSwitchBody(labelName || entityId, entityId, seconds),
+      okLabel: this._t.confirmSwitchOk(seconds),
       danger: true,
-      onConfirm: () => this._executeTestSwitch(entityId),
+      skipCheckboxLabel: this._t.confirmSwitchSkipSession,
+      skipChecked: false,
+      onConfirm: (skipSession) => {
+        if (skipSession) this._switchTestConfirmedSession = true;
+        return this._executeTestSwitch(entityId);
+      },
     };
     this._render();
   }
 
   async _executeTestSwitch(entityId) {
     if (!this._hass || !entityId) return;
+    if (this._activeTests.has(entityId)) {
+      const existing = this._activeTests.get(entityId);
+      clearTimeout(existing.timerId);
+      this._activeTests.delete(entityId);
+      await existing.restoreFn();
+      this._toast(this._t.lightRestored, "info");
+      this._render();
+      return;
+    }
+
+    const seconds = this._flashSeconds;
     const wasOn = this._hass.states?.[entityId]?.state === "on";
     const restoreFn = async () => {
       try {
@@ -656,9 +732,9 @@ export class QuickOnboardPanel extends HTMLElement {
         this._activeTests.delete(entityId);
         await restoreFn();
         this._render();
-      }, 2000);
+      }, seconds * 1000);
       this._activeTests.set(entityId, { timerId, restoreFn });
-      this._toast(this._t.switchTested, "warn");
+      this._toast(this._t.switchTested(seconds), "warn");
       this._render();
     } catch (err) {
       this._toast(`${err?.message || err}`, "error");
@@ -711,28 +787,85 @@ export class QuickOnboardPanel extends HTMLElement {
     }
   }
 
-  _handleStateChanged(ev) {
-    if (!this._liveEnabled) return;
+  async _startEditorLiveListener() {
+    if (this._editorUnsub || !this._hass?.connection?.subscribeEvents) return;
+    try {
+      this._editorUnsub = await this._hass.connection.subscribeEvents(
+        (ev) => this._handleStateChanged(ev, true),
+        "state_changed"
+      );
+    } catch (_err) {}
+  }
+
+  async _stopEditorLiveListener() {
+    const unsub = this._editorUnsub;
+    this._editorUnsub = null;
+    if (typeof unsub === "function") {
+      try {
+        await unsub();
+      } catch (_err) {}
+    }
+  }
+
+  _clearTriggeredEntities() {
+    for (const item of this._triggeredEntities.values()) {
+      clearTimeout(item.timerId);
+    }
+    this._triggeredEntities.clear();
+  }
+
+  _markEntityTriggered(entityId, detail) {
+    const existing = this._triggeredEntities.get(entityId);
+    if (existing) clearTimeout(existing.timerId);
+
+    const timerId = setTimeout(() => {
+      this._triggeredEntities.delete(entityId);
+      this._patchTriggeredEntityCard(entityId);
+    }, 8000);
+
+    this._triggeredEntities.set(entityId, { detail, timerId });
+    this._patchTriggeredEntityCard(entityId);
+  }
+
+  _patchTriggeredEntityCard(entityId) {
+    if (!this.shadowRoot) return;
+    const card = Array.from(this.shadowRoot.querySelectorAll("[data-entity-card]")).find(
+      (el) => el.dataset.entityCard === entityId
+    );
+    if (!card) return;
+    const info = this._triggeredEntities.get(entityId);
+    card.classList.toggle("is-triggered", Boolean(info));
+    const slot = card.querySelector(".qo-trigger-slot");
+    if (slot) {
+      slot.innerHTML = info
+        ? `<span class="qo-trigger-badge">${icon("sparkles", "qo-ic qo-ic-sm")}<span>${escapeHtml(
+            this._t.justTriggered(info.detail)
+          )}</span></span>`
+        : "";
+    }
+  }
+
+  _handleStateChanged(ev, fromEditorOnly = false) {
+    if (!fromEditorOnly && !this._liveEnabled) return;
+    if (fromEditorOnly && !this._editor) return;
     const entityId = ev?.data?.entity_id;
     const newState = ev?.data?.new_state;
     const oldState = ev?.data?.old_state;
     if (!entityId || !newState) return;
 
     const domain = getDomain(entityId);
+    const isActionSensor = domain === "sensor" && /_action$/i.test(entityId);
     const allowed = new Set(["event", "binary_sensor", "switch", "light", "cover", "button", "lock"]);
-    if (!allowed.has(domain)) return;
-    if (domain !== "event" && oldState && oldState.state === newState.state) return;
-    if (newState.state === "unavailable" || newState.state === "unknown") return;
-
-    const regEntity = this._entities.find((e) => e.entity_id === entityId);
-    if (!regEntity?.device_id) return;
-    const device = this._devices.find((d) => d.id === regEntity.device_id);
-    if (!device || (this._hideVirtual && this._isVirtualDevice(device))) return;
+    if (!allowed.has(domain) && !isActionSensor) return;
+    if (domain !== "event" && !isActionSensor && oldState && oldState.state === newState.state) return;
+    if (!newState.state || newState.state === "unavailable" || newState.state === "unknown") return;
 
     const lang = this._lang === "en" ? "en" : "zh";
     let detail;
     if (domain === "event") {
       detail = formatEventType(newState.attributes?.event_type, lang) || newState.state;
+    } else if (isActionSensor) {
+      detail = formatEventType(newState.state, lang) || newState.state;
     } else {
       const oldText = oldState
         ? formatEntityState({ domain, state: oldState.state, attributes: oldState.attributes, lang, compact: true }).text
@@ -746,6 +879,18 @@ export class QuickOnboardPanel extends HTMLElement {
       }).text;
       detail = `${oldText} → ${newText}`;
     }
+
+    // Highlight matching entity row inside the currently open Editor without stealing focus
+    if (this._editor && this._editor.entities.some((e) => e.origEntityId === entityId)) {
+      this._markEntityTriggered(entityId, detail);
+    }
+
+    if (fromEditorOnly) return;
+
+    const regEntity = this._entities.find((e) => e.entity_id === entityId);
+    if (!regEntity?.device_id) return;
+    const device = this._devices.find((d) => d.id === regEntity.device_id);
+    if (!device || (this._hideVirtual && this._isVirtualDevice(device))) return;
 
     this._liveEvents = [
       {
@@ -904,6 +1049,10 @@ export class QuickOnboardPanel extends HTMLElement {
 
     this._editor = draft;
     this._showDisabledEntities = false;
+    this._clearTriggeredEntities();
+    if (!this._liveEnabled) {
+      this._startEditorLiveListener();
+    }
     if (draft.strategy === "smart" && !draft.entityIdLocked) {
       this._recomputeSmartEntityIds(draft);
     }
@@ -1128,6 +1277,8 @@ export class QuickOnboardPanel extends HTMLElement {
 
       this._undo.push(undoSnapshot);
       this._editor = null;
+      this._stopEditorLiveListener();
+      this._clearTriggeredEntities();
       this._saving = false;
       await this._loadAll();
       this._toast(this._t.savedToast, "success", { undoable: true });
@@ -1969,7 +2120,11 @@ export class QuickOnboardPanel extends HTMLElement {
       else if (this._auditModal) this._auditModal = false;
       else if (this._manageModal) this._manageModal = null;
       else if (this._yamlModal) this._yamlModal = null;
-      else if (this._editor && !this._saving) this._editor = null;
+      else if (this._editor && !this._saving) {
+        this._editor = null;
+        this._stopEditorLiveListener();
+        this._clearTriggeredEntities();
+      }
       else return;
       this._render();
       return;
@@ -2016,6 +2171,16 @@ export class QuickOnboardPanel extends HTMLElement {
         break;
       case "toggle-live":
         await this._toggleLiveCatch();
+        break;
+      case "start-live-catch":
+        if (!this._liveEnabled) {
+          await this._startLiveCatch();
+          this._render();
+        }
+        this._toast(this._t.catchSwitchStarted, "info", { duration: 4800 });
+        if (typeof window !== "undefined" && window.scrollTo) {
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }
         break;
       case "clear-live":
         this._liveEvents = [];
@@ -2340,6 +2505,8 @@ export class QuickOnboardPanel extends HTMLElement {
       case "close-editor":
         if (!this._saving) {
           this._editor = null;
+          this._stopEditorLiveListener();
+          this._clearTriggeredEntities();
           this._render();
         }
         break;
@@ -2430,9 +2597,10 @@ export class QuickOnboardPanel extends HTMLElement {
         break;
       case "confirm-ok": {
         const fn = this._confirmDialog?.onConfirm;
+        const skipSession = Boolean(this._confirmDialog?.skipChecked);
         this._confirmDialog = null;
         this._render();
-        if (typeof fn === "function") await fn();
+        if (typeof fn === "function") await fn(skipSession);
         break;
       }
       default:
@@ -2596,6 +2764,11 @@ export class QuickOnboardPanel extends HTMLElement {
           }
         }
         break;
+      case "confirm-skip-check":
+        if (this._confirmDialog) {
+          this._confirmDialog.skipChecked = el.checked;
+        }
+        break;
       case "editor-entity-hidden":
         if (this._editor) {
           const ent = this._editor.entities[Number(el.dataset.idx)];
@@ -2628,6 +2801,7 @@ export class QuickOnboardPanel extends HTMLElement {
       const domain = getDomain(eid);
       const compact = el.dataset.liveCompact === "1";
       const isIdentify = el.dataset.isIdentify === "1";
+      const gangPrefix = el.dataset.gangPrefix || "";
       const info = formatEntityState({
         domain,
         state: st.state,
@@ -2637,8 +2811,9 @@ export class QuickOnboardPanel extends HTMLElement {
         compact,
       });
       const baseClass = el.classList.contains("qo-live-pill") ? "qo-live-pill" : "qo-state-pill";
+      const displayText = gangPrefix ? `${gangPrefix} ${info.text}` : info.text;
       el.className = `${baseClass} ${info.tone}`;
-      el.innerHTML = `${info.iconName ? icon(info.iconName, "qo-ic qo-ic-sm") : ""}<span>${escapeHtml(info.text)}</span>`;
+      el.innerHTML = `${info.iconName ? icon(info.iconName, "qo-ic qo-ic-sm") : ""}<span>${escapeHtml(displayText)}</span>`;
     }
   }
 
@@ -2749,6 +2924,8 @@ export class QuickOnboardPanel extends HTMLElement {
       .join("");
 
     const quickButtons = [];
+    const isSwitchOrRemoteOnly =
+      !caps.lights[0] && !caps.covers[0] && (caps.switches.length > 0 || caps.events.length > 0);
     if (caps.lights[0]) {
       const lid = caps.lights[0].entity_id;
       const active = this._activeTests.has(lid);
@@ -2763,14 +2940,23 @@ export class QuickOnboardPanel extends HTMLElement {
         `<button class="qo-btn qo-btn-sm qo-btn-tonal" data-action="jog-cover" data-entity-id="${escapeHtml(caps.covers[0].entity_id)}">${icon("cover")}${escapeHtml(t.jogCover)}</button>`
       );
     }
-    if (caps.identifies[0]) {
+    if (isSwitchOrRemoteOnly) {
       quickButtons.push(
-        `<button class="qo-btn qo-btn-sm" data-action="press-identify" data-entity-id="${escapeHtml(caps.identifies[0].entity_id)}">${icon("bell")}${escapeHtml(t.identify)}</button>`
+        `<button class="qo-btn qo-btn-sm ${this._liveEnabled ? "qo-btn-live-on" : "qo-btn-tonal"}" data-action="start-live-catch">${icon("radio")}${escapeHtml(t.catchSwitchBtn)}</button>`
       );
     }
     if (caps.switches[0] && !caps.lights[0] && !caps.covers[0]) {
+      const swId = caps.switches[0].entity_id;
+      const swActive = this._activeTests.has(swId);
       quickButtons.push(
-        `<button class="qo-btn qo-btn-sm qo-btn-warn" data-action="test-switch" data-entity-id="${escapeHtml(caps.switches[0].entity_id)}" data-name="${escapeHtml(displayName)}">${icon("warn")}${escapeHtml(t.testSwitch)}</button>`
+        `<button class="qo-btn qo-btn-sm qo-btn-warn" data-action="test-switch" data-entity-id="${escapeHtml(swId)}" data-name="${escapeHtml(displayName)}">${icon(swActive ? "undo" : "warn")}${
+          swActive ? escapeHtml(t.flashing) : escapeHtml(t.testSwitch(this._flashSeconds))
+        }</button>`
+      );
+    }
+    if (caps.identifies[0]) {
+      quickButtons.push(
+        `<button class="qo-btn qo-btn-sm ${isSwitchOrRemoteOnly ? "qo-btn-ghost" : ""}" data-action="press-identify" data-entity-id="${escapeHtml(caps.identifies[0].entity_id)}">${icon("bell")}${escapeHtml(t.identify)}</button>`
       );
     }
 
@@ -2805,7 +2991,11 @@ export class QuickOnboardPanel extends HTMLElement {
                   .map(
                     (b) =>
                       `<span class="qo-live-pill ${escapeHtml(b.cls)}" ${
-                        b.entityId ? `data-live-state="${escapeHtml(b.entityId)}" data-live-compact="1"` : ""
+                        b.entityId
+                          ? `data-live-state="${escapeHtml(b.entityId)}" data-live-compact="1"${
+                              b.gangPrefix ? ` data-gang-prefix="${escapeHtml(b.gangPrefix)}"` : ""
+                            }`
+                          : ""
                       }>${b.iconName ? icon(b.iconName, "qo-ic qo-ic-sm") : ""}<span>${escapeHtml(b.text)}</span></span>`
                   )
                   .join("")}
@@ -2937,9 +3127,20 @@ export class QuickOnboardPanel extends HTMLElement {
         `<button class="qo-btn qo-btn-sm qo-btn-tonal" data-action="jog-cover" data-entity-id="${escapeHtml(caps.covers[0].entity_id)}">${icon("cover")}${escapeHtml(t.jogCover)}</button>`
       );
     }
+    const isSwitchOrRemoteDev =
+      !caps.lights[0] && !caps.covers[0] && (caps.switches.length > 0 || caps.events.length > 0);
+    if (caps.switches[0] && !caps.lights[0] && !caps.covers[0]) {
+      const swId = caps.switches[0].entity_id;
+      const swActive = this._activeTests.has(swId);
+      headerQuick.push(
+        `<button class="qo-btn qo-btn-sm qo-btn-warn" data-action="test-switch" data-entity-id="${escapeHtml(swId)}" data-name="${escapeHtml(draft.nameByUser || dev.name || swId)}">${icon(swActive ? "undo" : "warn")}${
+          swActive ? escapeHtml(t.flashing) : escapeHtml(t.testSwitch(this._flashSeconds))
+        }</button>`
+      );
+    }
     if (caps.identifies[0]) {
       headerQuick.push(
-        `<button class="qo-btn qo-btn-sm" data-action="press-identify" data-entity-id="${escapeHtml(caps.identifies[0].entity_id)}">${icon("bell")}${escapeHtml(t.identify)}</button>`
+        `<button class="qo-btn qo-btn-sm ${isSwitchOrRemoteDev ? "qo-btn-ghost" : ""}" data-action="press-identify" data-entity-id="${escapeHtml(caps.identifies[0].entity_id)}">${icon("bell")}${escapeHtml(t.identify)}</button>`
       );
     }
 
@@ -2959,6 +3160,7 @@ export class QuickOnboardPanel extends HTMLElement {
           : null;
       const effectiveHidden = ent.isIdentify && draft.autoHideIdentify ? true : ent.hidden;
       const idReadonly = draft.entityIdLocked || draft.strategy === "keep" || ent.disabled;
+      const trigInfo = this._triggeredEntities.get(ent.origEntityId) || null;
 
       let inlineBtns = "";
       if (domain === "light") {
@@ -2971,13 +3173,16 @@ export class QuickOnboardPanel extends HTMLElement {
       } else if (domain === "button") {
         inlineBtns = `<button class="qo-btn qo-btn-sm" data-action="press-identify" data-entity-id="${escapeHtml(ent.origEntityId)}">${icon(ent.isIdentify ? "bell" : "buttonPress")}${escapeHtml(ent.isIdentify ? t.identify : t.pressButton)}</button>`;
       } else if (domain === "switch") {
+        const swActive = this._activeTests.has(ent.origEntityId);
         inlineBtns = `
-          <button class="qo-btn qo-btn-sm qo-btn-warn" data-action="test-switch" data-entity-id="${escapeHtml(ent.origEntityId)}" data-name="${escapeHtml(ent.name || draft.nameByUser)}">${icon("warn")}${escapeHtml(t.testSwitch)}</button>
+          <button class="qo-btn qo-btn-sm qo-btn-warn" data-action="test-switch" data-entity-id="${escapeHtml(ent.origEntityId)}" data-name="${escapeHtml(ent.name || draft.nameByUser)}">${icon(swActive ? "undo" : "warn")}${
+            swActive ? escapeHtml(t.flashing) : escapeHtml(t.testSwitch(this._flashSeconds))
+          }</button>
           <button class="qo-btn qo-btn-sm qo-btn-success" data-action="editor-always-on-guard" data-idx="${idx}">${icon("shield")}${escapeHtml(t.alwaysOnGuard)}</button>`;
       }
 
       return `
-        <div class="qo-entity-card ${effectiveHidden ? "is-hidden" : ""}">
+        <div class="qo-entity-card ${effectiveHidden ? "is-hidden" : ""} ${trigInfo ? "is-triggered" : ""}" data-entity-card="${escapeHtml(ent.origEntityId)}">
           <div class="qo-entity-top">
             <div class="qo-entity-title">
               <span class="qo-domain-pill ${getDomainTintClass(domain)}">
@@ -2992,6 +3197,13 @@ export class QuickOnboardPanel extends HTMLElement {
                     </span>`
                   : ""
               }
+              <span class="qo-trigger-slot">
+                ${
+                  trigInfo
+                    ? `<span class="qo-trigger-badge">${icon("sparkles", "qo-ic qo-ic-sm")}<span>${escapeHtml(t.justTriggered(trigInfo.detail))}</span></span>`
+                    : ""
+                }
+              </span>
             </div>
             <div class="qo-card-quick">${inlineBtns}</div>
           </div>
@@ -3209,6 +3421,12 @@ export class QuickOnboardPanel extends HTMLElement {
                     }
 
                     ${draft.isSinglePrimary ? `<div class="qo-hint">${escapeHtml(t.singlePrimaryHint)}</div>` : ""}
+
+                    ${
+                      isSwitchOrRemoteDev
+                        ? `<div class="qo-listen-tip">${icon("radio")}<span>${escapeHtml(t.editorSwitchListenHint)}</span></div>`
+                        : ""
+                    }
 
                     ${
                       draft.entities.some((e) => e.isIdentify)
@@ -3736,7 +3954,15 @@ export class QuickOnboardPanel extends HTMLElement {
             <h3 class="qo-sheet-title">${icon(c.danger ? "warn" : "info")}${escapeHtml(c.title)}</h3>
           </div>
           <div class="qo-sheet-body" style="white-space:pre-line;font-size:14px;line-height:1.6;">
-            ${escapeHtml(c.body)}
+            <div>${escapeHtml(c.body)}</div>
+            ${
+              c.skipCheckboxLabel
+                ? `<label class="qo-confirm-check">
+                    <input type="checkbox" data-field="confirm-skip-check" ${c.skipChecked ? "checked" : ""} />
+                    <span>${escapeHtml(c.skipCheckboxLabel)}</span>
+                  </label>`
+                : ""
+            }
           </div>
           <div class="qo-sheet-footer">
             <button class="qo-btn qo-btn-ghost" data-action="confirm-cancel">${escapeHtml(this._t.cancel)}</button>

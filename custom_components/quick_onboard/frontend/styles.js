@@ -1080,11 +1080,63 @@ export const STYLES = `
   border-radius: 12px;
   padding: 13px;
   background: var(--qo-surface-subtle);
+  border: 1.5px solid transparent;
   display: flex;
   flex-direction: column;
   gap: 11px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 .qo-entity-card.is-hidden { opacity: 0.65; }
+.qo-entity-card.is-triggered {
+  border-color: var(--qo-success);
+  background: linear-gradient(135deg, var(--qo-success-soft), var(--qo-surface-subtle));
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.14);
+}
+.qo-trigger-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2.5px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: var(--qo-success);
+  color: #ffffff;
+  animation: qoTriggerPop 0.35s ease;
+}
+@keyframes qoTriggerPop {
+  0% { transform: scale(0.86); opacity: 0.4; }
+  65% { transform: scale(1.04); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+.qo-listen-tip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: var(--qo-success-soft);
+  color: var(--qo-success);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.qo-confirm-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--qo-muted);
+  cursor: pointer;
+  user-select: none;
+}
+.qo-confirm-check input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--qo-primary);
+  cursor: pointer;
+}
 
 .qo-entity-top {
   display: flex;
