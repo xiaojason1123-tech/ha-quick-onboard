@@ -1,0 +1,12 @@
+{
+  "domain": "quick_onboard",
+  "name": "Quick Onboard",
+  "codeowners": ["@YOUR_GITHUB_USERNAME"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http", "panel_custom"],
+  "documentation": "https://github.com/YOUR_GITHUB_USERNAME/ha-quick-onboard",
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/YOUR_GITHUB_USERNAME/ha-quick-onboard/issues",
+  "version": "0.1.0"
+}

@@ -1,0 +1,33 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "配置设备快录（Quick Onboard）",
+        "description": "在 Home Assistant 侧边栏注册一个手机友好的设备认亲工作台，支持闪灯识别、实时事件捕捉、快速分房命名、多维打标、防误断保护与 Assist 语音暴露管理。",
+        "data": {
+          "sidebar_title": "侧边栏显示名称",
+          "sidebar_icon": "侧边栏图标（MDI）",
+          "require_admin": "仅管理员可见（对普通家庭成员隐藏）",
+          "flash_seconds": "灯具闪烁持续秒数"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "设备快录已经配置过了，请在选项中修改参数。"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "设备快录设置",
+        "description": "自定义侧边栏显示与闪灯行为，保存后立即热重载生效。",
+        "data": {
+          "sidebar_title": "侧边栏显示名称",
+          "sidebar_icon": "侧边栏图标（MDI）",
+          "require_admin": "仅管理员可见（对普通家庭成员隐藏）",
+          "flash_seconds": "灯具闪烁持续秒数"
+        }
+      }
+    }
+  }
+}

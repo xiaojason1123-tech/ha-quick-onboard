@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quick Onboard — Standalone Interactive Preview</title>
+  <style>
+    :root {
+      --primary-background-color: #f5f7fa;
+      --card-background-color: #ffffff;
+      --app-header-background-color: #ffffff;
+      --app-header-text-color: #1f2937;
+      --primary-text-color: #1f2937;
+      --secondary-text-color: #6b7280;
+      --divider-color: rgba(15, 23, 42, 0.12);
+      --primary-color: #0284c7;
+      --success-color: #2e7d32;
+      --warning-color: #ed6c02;
+      --error-color: #d32f2f;
+    }
+
+    body.dark {
+      --primary-background-color: #111827;
+      --card-background-color: #1f2937;
+      --app-header-background-color: #1f2937;
+      --app-header-text-color: #f3f4f6;
+      --primary-text-color: #f3f4f6;
+      --secondary-text-color: #9ca3af;
+      --divider-color: rgba(255, 255, 255, 0.14);
+      --primary-color: #38bdf8;
+      --success-color: #4caf50;
+      --warning-color: #ffa726;
+      --error-color: #ef5350;
+    }
+
+    body {
+      margin: 0;
+      background: #0f172a;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", sans-serif;
+    }
+
+    .sim-bar {
+      position: sticky;
+      top: 0;
+      z-index: 999;
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 8px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      border-bottom: 1px solid #334155;
+    }
+
+    .sim-bar strong { color: #38bdf8; }
+    .sim-btn {
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid #475569;
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .sim-btn:hover { border-color: #38bdf8; }
+
+    .sim-stage {
+      display: flex;
+      justify-content: center;
+      min-height: calc(100vh - 48px);
+      background: var(--primary-background-color);
+    }
+
+    .sim-frame {
+      width: 100%;
+      transition: max-width 0.2s ease;
+    }
+
+    .sim-frame.mobile {
+      max-width: 410px;
+      border-left: 1px solid #334155;
+      border-right: 1px solid #334155;
+      box-shadow: 0 0 40px rgba(0, 0, 0, 0.4);
+    }
+
+    #sim-log {
+      display: none;
+      position: fixed;
+      right: 12px;
+      bottom: 12px;
+      width: min(460px, calc(100vw - 24px));
+      max-height: 40vh;
+      overflow: auto;
+      background: rgba(15, 23, 42, 0.95);
+      color: #cbd5e1;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 10px;
+      font-family: monospace;
+      font-size: 11px;
+      z-index: 1000;
+    }
+    #sim-log.open { display: block; }
+    #sim-log .entry { border-bottom: 1px solid #1e293b; padding: 4px 0; }
+  </style>
+</head>
+<body>
+  <div class="sim-bar">
+    <strong>Quick Onboard 本地仿真预览</strong>
+    <button class="sim-btn" id="btn-theme">🌙 切换暗色</button>
+    <button class="sim-btn" id="btn-mobile">📱 手机视图 (410px)</button>
+    <button class="sim-btn" id="btn-fire-btn">🎛️ 模拟按下无线开关</button>
+    <button class="sim-btn" id="btn-fire-cube">🎲 模拟翻转魔方</button>
+    <button class="sim-btn" id="btn-log">📜 查看 Mock WS 日志</button>
+  </div>
+
+  <div class="sim-stage">
+    <div class="sim-frame" id="sim-frame">
+      <quick-onboard-panel id="panel"></quick-onboard-panel>
+    </div>
+  </div>
+
+  <div id="sim-log"></div>
+
+  <script type="module">
+    import "../custom_components/quick_onboard/frontend/quick-onboard-panel.js";
+
+    const logEl = document.getElementById("sim-log");
+    function appendLog(kind, payload) {
+      const div = document.createElement("div");
+      div.className = "entry";
+      div.textContent = `[${new Date().toLocaleTimeString()}] ${kind}: ${JSON.stringify(payload)}`;
+      logEl.prepend(div);
+    }
+
+    // 100% generic mock Home Assistant registries (10 realistic sample devices)
+    const db = {
+      areas: [
+        { area_id: "living_room", name: "客厅", icon: "mdi:sofa", aliases: ["大厅"], labels: [] },
+        { area_id: "study", name: "书房", icon: "mdi:desk", aliases: ["工作间"], labels: [] },
+        { area_id: "master_bedroom", name: "主卧", icon: "mdi:bed-king", aliases: [], labels: [] },
+        { area_id: "bathroom", name: "客卫", icon: "mdi:shower", aliases: ["卫生间"], labels: [] },
+      ],
+      labels: [
+        { label_id: "main_lighting", name: "主照明", color: "amber", icon: "mdi:lightbulb", description: "" },
+        { label_id: "ambient_light", name: "调光氛围", color: "purple", icon: "mdi:led-strip-variant", description: "" },
+        { label_id: "away_off", name: "离家必关", color: "orange", icon: "mdi:exit-run", description: "" },
+        { label_id: "sleep_off", name: "睡眠必关", color: "indigo", icon: "mdi:weather-night", description: "" },
+        { label_id: "always_on_guard", name: "常供电勿关", color: "red", icon: "mdi:shield-lock", description: "" },
+        { label_id: "wireless_ctrl", name: "无线控制", color: "cyan", icon: "mdi:remote", description: "" },
+        { label_id: "climate_ctrl", name: "环境温控", color: "teal", icon: "mdi:thermometer", description: "" },
+      ],
+      configEntries: [
+        { entry_id: "ce_hk_hub1", domain: "homekit_controller", title: "Demo-Hub-M2" },
+        { entry_id: "ce_z2m", domain: "mqtt", title: "Zigbee2MQTT" },
+        { entry_id: "ce_backup", domain: "backup", title: "Backup" },
+      ],
+      devices: [
+        {
+          id: "dev_dimmer_1", name: "Dimmer 1", name_by_user: null, area_id: null, labels: [],
+          manufacturer: "DemoLights", model: "AL182", config_entries: ["ce_hk_hub1"], entry_type: null, disabled_by: null,
+        },
+        {
+          id: "dev_dimmer_2", name: "Dimmer 2", name_by_user: null, area_id: null, labels: [],
+          manufacturer: "DemoLights", model: "AL182", config_entries: ["ce_hk_hub1"], entry_type: null, disabled_by: null,
+        },
+        {
+          id: "dev_bulb_3", name: "Lightbulb 3", name_by_user: null, area_id: null, labels: [],
+          manufacturer: "DemoLights", model: "L1-350", config_entries: ["ce_hk_hub1"], entry_type: null, disabled_by: null,
+        },
+        {
+          id: "dev_wall_switch", name: "Wall Switch H1", name_by_user: null, area_id: null, labels: [],
+          manufacturer: "DemoSwitch", model: "WS-EUK03", config_entries: ["ce_hk_hub1"], entry_type: null, disabled_by: null,
+        },
+        {
+          id: "dev_curtain", name: "Curtain Motor E1", name_by_user: null, area_id: null, labels: [],
+          manufacturer: "DemoShade", model: "CM-M01", config_entries: ["ce_hk_hub1"], entry_type: null, disabled_by: null,
+        },
+        {
+          id: "dev_wireless_btn", name: "Wireless Mini Switch", name_by_user: null, area_id: null, labels: [],
+          manufacturer: "DemoSensor", model: "WXKG11LM", config_entries: ["ce_z2m"], entry_type: null, disabled_by: null,
+        },
+        {
+          id: "dev_cube", name: "Cube T1 Pro", name_by_user: null, area_id: null, labels: [],
+          manufacturer: "DemoSensor", model: "AR013", config_entries: ["ce_hk_hub1"], entry_type: null, disabled_by: null,
+        },
+        {
+          id: "dev_heater", name: "Bath Heater", name_by_user: null, area_id: null, labels: [],
+          manufacturer: "DemoClimate", model: "AX021", config_entries: ["ce_hk_hub1"], entry_type: null, disabled_by: null,
+        },
+        {
+          id: "dev_done_strip", name: "Dimmer", name_by_user: "书房吊柜灯带", area_id: "study", labels: [],
+          manufacturer: "DemoLights", model: "AL182", config_entries: ["ce_hk_hub1"], entry_type: null, disabled_by: null,
+        },
+        {
+          id: "dev_virtual_sys", name: "System Backup Service", name_by_user: null, area_id: null, labels: [],
+          manufacturer: "Home Assistant", model: "Virtual", config_entries: ["ce_backup"], entry_type: "service", disabled_by: null,
+        },
+      ],
+      entities: [
+        { entity_id: "light.dimmer_lightbulb_1", device_id: "dev_dimmer_1", name: null, original_name: "Lightbulb", has_entity_name: true, platform: "homekit_controller", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "button.dimmer_1_identify", device_id: "dev_dimmer_1", name: null, original_name: "Identify", has_entity_name: true, platform: "homekit_controller", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+
+        { entity_id: "light.dimmer_lightbulb_2", device_id: "dev_dimmer_2", name: null, original_name: "Lightbulb", has_entity_name: true, platform: "homekit_controller", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "button.dimmer_2_identify", device_id: "dev_dimmer_2", name: null, original_name: "Identify", has_entity_name: true, platform: "homekit_controller", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+
+        { entity_id: "light.lightbulb_3", device_id: "dev_bulb_3", name: null, original_name: "Lightbulb", has_entity_name: true, platform: "homekit_controller", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+
+        { entity_id: "switch.wall_switch_1", device_id: "dev_wall_switch", name: null, original_name: "Switch 1", has_entity_name: true, platform: "homekit_controller", labels: ["away_off"], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "switch.wall_switch_2", device_id: "dev_wall_switch", name: null, original_name: "Switch 2", has_entity_name: true, platform: "homekit_controller", labels: ["away_off"], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "switch.wall_switch_3", device_id: "dev_wall_switch", name: null, original_name: "Switch 3", has_entity_name: true, platform: "homekit_controller", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "button.wall_switch_identify", device_id: "dev_wall_switch", name: null, original_name: "Identify", has_entity_name: true, platform: "homekit_controller", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+
+        { entity_id: "cover.curtain_motor_e1", device_id: "dev_curtain", name: null, original_name: "Curtain", has_entity_name: true, platform: "homekit_controller", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+
+        { entity_id: "event.wireless_mini_switch_action", device_id: "dev_wireless_btn", name: null, original_name: "Action", has_entity_name: true, platform: "mqtt", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "sensor.wireless_mini_switch_battery", device_id: "dev_wireless_btn", name: null, original_name: "Battery", has_entity_name: true, platform: "mqtt", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+
+        { entity_id: "event.cube_side_1", device_id: "dev_cube", name: null, original_name: "Side 1", has_entity_name: true, platform: "homekit_controller", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "sensor.cube_battery", device_id: "dev_cube", name: null, original_name: "Battery", has_entity_name: true, platform: "homekit_controller", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "button.cube_identify", device_id: "dev_cube", name: null, original_name: "Identify", has_entity_name: true, platform: "homekit_controller", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+
+        { entity_id: "climate.bath_heater_1", device_id: "dev_heater", name: null, original_name: "Heater", has_entity_name: true, platform: "homekit_controller", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "light.bath_heater_light", device_id: "dev_heater", name: null, original_name: "Light", has_entity_name: true, platform: "homekit_controller", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "sensor.bath_heater_temperature", device_id: "dev_heater", name: null, original_name: "Temperature", has_entity_name: true, platform: "homekit_controller", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "button.bath_heater_identify", device_id: "dev_heater", name: null, original_name: "Identify", has_entity_name: true, platform: "homekit_controller", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+
+        { entity_id: "light.study_cabinet_strip", device_id: "dev_done_strip", name: "", original_name: "Lightbulb", has_entity_name: true, platform: "homekit_controller", labels: ["ambient_light", "away_off"], aliases: ["书房灯带"], hidden_by: null, disabled_by: null },
+        { entity_id: "button.study_strip_identify", device_id: "dev_done_strip", name: null, original_name: "Identify", has_entity_name: true, platform: "homekit_controller", labels: [], aliases: [], hidden_by: "user", disabled_by: null },
+
+        { entity_id: "sensor.backup_state", device_id: "dev_virtual_sys", name: "Backup State", original_name: "State", has_entity_name: true, platform: "backup", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+      ],
+      exposed: {
+        "light.dimmer_lightbulb_1": { conversation: true },
+        "switch.wall_switch_1": { conversation: true },
+        "switch.wall_switch_2": { conversation: true },
+        "light.study_cabinet_strip": { conversation: true },
+      },
+      states: {
+        "light.dimmer_lightbulb_1": { state: "off", attributes: { supported_color_modes: ["brightness"] } },
+        "light.dimmer_lightbulb_2": { state: "on", attributes: { brightness: 140, supported_color_modes: ["brightness"] } },
+        "light.lightbulb_3": { state: "off", attributes: { supported_color_modes: ["onoff"] } },
+        "switch.wall_switch_1": { state: "on", attributes: {} },
+        "switch.wall_switch_2": { state: "on", attributes: {} },
+        "switch.wall_switch_3": { state: "off", attributes: {} },
+        "cover.curtain_motor_e1": { state: "open", attributes: { current_position: 65 } },
+        "event.wireless_mini_switch_action": { state: "2026-12-19T12:00:00Z", attributes: { event_type: "single" } },
+        "sensor.wireless_mini_switch_battery": { state: "94", attributes: { unit_of_measurement: "%" } },
+        "event.cube_side_1": { state: "2026-12-19T12:00:00Z", attributes: { event_type: "flip90" } },
+        "sensor.cube_battery": { state: "88", attributes: { unit_of_measurement: "%" } },
+        "climate.bath_heater_1": { state: "off", attributes: {} },
+        "light.bath_heater_light": { state: "off", attributes: { supported_color_modes: ["onoff"] } },
+        "sensor.bath_heater_temperature": { state: "23.4", attributes: { unit_of_measurement: "°C" } },
+        "light.study_cabinet_strip": { state: "on", attributes: { brightness: 200, supported_color_modes: ["brightness"] } },
+      },
+    };
+
+    const subscribers = new Set();
+
+    const mockHass = {
+      language: "zh-Hans",
+      states: db.states,
+      connection: {
+        async subscribeEvents(cb, eventType) {
+          appendLog("subscribeEvents", { eventType });
+          subscribers.add(cb);
+          return () => subscribers.delete(cb);
+        },
+      },
+      async callService(domain, service, data) {
+        appendLog("callService", { domain, service, data });
+        const eid = data?.entity_id;
+        if (eid && db.states[eid]) {
+          if (service === "turn_on") db.states[eid].state = "on";
+          if (service === "turn_off") db.states[eid].state = "off";
+          if (service === "set_cover_position") db.states[eid].attributes.current_position = data.position;
+        }
+      },
+      async callWS(msg) {
+        appendLog("callWS", msg);
+        switch (msg.type) {
+          case "config/area_registry/list":
+            return structuredClone(db.areas);
+          case "config/area_registry/create": {
+            const area = {
+              area_id: `area_${Date.now().toString(36)}`,
+              name: msg.name,
+              icon: msg.icon || null,
+              aliases: msg.aliases || [],
+              labels: msg.labels || [],
+            };
+            db.areas.push(area);
+            return structuredClone(area);
+          }
+          case "config/label_registry/list":
+            return structuredClone(db.labels);
+          case "config/label_registry/create": {
+            const lbl = {
+              label_id: `lbl_${Date.now().toString(36)}`,
+              name: msg.name,
+              color: msg.color || "blue",
+              icon: msg.icon || null,
+              description: msg.description || "",
+            };
+            db.labels.push(lbl);
+            return structuredClone(lbl);
+          }
+          case "config/device_registry/list":
+            return structuredClone(db.devices);
+          case "config/device_registry/update": {
+            const d = db.devices.find((x) => x.id === msg.device_id);
+            if (!d) throw new Error("Device not found");
+            if ("name_by_user" in msg) d.name_by_user = msg.name_by_user;
+            if ("area_id" in msg) d.area_id = msg.area_id;
+            if ("labels" in msg) d.labels = msg.labels;
+            return structuredClone(d);
+          }
+          case "config/entity_registry/list":
+            return structuredClone(db.entities);
+          case "config/entity_registry/get": {
+            const e = db.entities.find((x) => x.entity_id === msg.entity_id);
+            if (!e) throw new Error("Entity not found");
+            return structuredClone(e);
+          }
+          case "config/entity_registry/update": {
+            const e = db.entities.find((x) => x.entity_id === msg.entity_id);
+            if (!e) throw new Error("Entity not found");
+            if ("name" in msg) e.name = msg.name;
+            if ("labels" in msg) e.labels = msg.labels;
+            if ("aliases" in msg) e.aliases = msg.aliases;
+            if ("hidden_by" in msg) e.hidden_by = msg.hidden_by;
+            if (msg.new_entity_id && msg.new_entity_id !== e.entity_id) {
+              const oldId = e.entity_id;
+              e.entity_id = msg.new_entity_id;
+              if (db.states[oldId]) {
+                db.states[msg.new_entity_id] = db.states[oldId];
+                delete db.states[oldId];
+              }
+              if (db.exposed[oldId]) {
+                db.exposed[msg.new_entity_id] = db.exposed[oldId];
+                delete db.exposed[oldId];
+              }
+            }
+            return { entity_entry: structuredClone(e) };
+          }
+          case "config_entries/get":
+            return structuredClone(db.configEntries);
+          case "homeassistant/expose_entity/list":
+            return { exposed_entities: structuredClone(db.exposed) };
+          case "homeassistant/expose_entity": {
+            for (const eid of msg.entity_ids || []) {
+              db.exposed[eid] = db.exposed[eid] || {};
+              for (const asst of msg.assistants || []) {
+                db.exposed[eid][asst] = Boolean(msg.should_expose);
+              }
+            }
+            return {};
+          }
+          default:
+            throw new Error(`Unsupported mock WS type: ${msg.type}`);
+        }
+      },
+    };
+
+    const panel = document.getElementById("panel");
+    panel.panel = { config: { version: "0.1.0", flash_seconds: 3, sidebar_title: "设备快录" } };
+    panel.narrow = false;
+    panel.hass = mockHass;
+
+    // Preview toolbar hooks
+    document.getElementById("btn-theme").addEventListener("click", (e) => {
+      const dark = document.body.classList.toggle("dark");
+      e.target.textContent = dark ? "☀️ 切换亮色" : "🌙 切换暗色";
+    });
+
+    const frame = document.getElementById("sim-frame");
+    document.getElementById("btn-mobile").addEventListener("click", (e) => {
+      const mob = frame.classList.toggle("mobile");
+      panel.narrow = mob;
+      e.target.textContent = mob ? "💻 桌面视图" : "📱 手机视图 (410px)";
+    });
+
+    function emitMockEvent(entityId, eventType) {
+      const ev = {
+        data: {
+          entity_id: entityId,
+          old_state: { state: "2026-12-19T12:00:00Z", attributes: {} },
+          new_state: { state: new Date().toISOString(), attributes: { event_type: eventType } },
+        },
+      };
+      appendLog("mockStateChanged", { entityId, eventType });
+      for (const cb of subscribers) cb(ev);
+    }
+
+    document.getElementById("btn-fire-btn").addEventListener("click", () => {
+      emitMockEvent("event.wireless_mini_switch_action", "single_press");
+    });
+
+    document.getElementById("btn-fire-cube").addEventListener("click", () => {
+      emitMockEvent("event.cube_side_1", "shake");
+    });
+
+    document.getElementById("btn-log").addEventListener("click", () => {
+      logEl.classList.toggle("open");
+    });
+  </script>
+</body>
+</html>

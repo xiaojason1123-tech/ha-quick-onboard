@@ -1,0 +1,33 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up Quick Onboard",
+        "description": "Register a fast sidebar workbench for identifying, renaming, assigning areas/labels, and managing Assist exposure for your devices.",
+        "data": {
+          "sidebar_title": "Sidebar title",
+          "sidebar_icon": "Sidebar icon (MDI)",
+          "require_admin": "Admin only (hide from non-admin users)",
+          "flash_seconds": "Light flash duration (seconds)"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Quick Onboard is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Quick Onboard Options",
+        "description": "Customize sidebar appearance and flash behavior. Changes apply immediately.",
+        "data": {
+          "sidebar_title": "Sidebar title",
+          "sidebar_icon": "Sidebar icon (MDI)",
+          "require_admin": "Admin only (hide from non-admin users)",
+          "flash_seconds": "Light flash duration (seconds)"
+        }
+      }
+    }
+  }
+}
