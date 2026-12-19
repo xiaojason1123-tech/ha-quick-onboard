@@ -1,5 +1,5 @@
 /**
- * Zero-dependency Node.js unit tests for Quick Onboard v0.2.0 frontend ES modules.
+ * Zero-dependency Node.js unit tests for Quick Onboard v0.2.1 frontend ES modules.
  * Run with: node --test tests/test_frontend_modules.mjs
  */
 

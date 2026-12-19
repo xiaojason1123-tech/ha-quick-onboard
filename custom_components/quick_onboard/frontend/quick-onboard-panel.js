@@ -1,5 +1,5 @@
 /**
- * Quick Onboard v0.2.0 — Zero-dependency native Home Assistant Custom Panel
+ * Quick Onboard v0.2.1 — Zero-dependency native Home Assistant Custom Panel
  * Modular ES Module orchestrator:
  * - Refined card-grid UI with device category badges, live/health indicators & scroll preservation
  * - Room Walk Mode, Multi-Select Batch Workbench, and Layered Focused Editor

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Quick Onboard v0.2.0 — Standalone Interactive Preview</title>
+  <title>Quick Onboard v0.2.1 — Standalone Interactive Preview</title>
   <style>
     :root {
       --primary-background-color: #f4f6f9;
@@ -108,7 +108,7 @@
 </head>
 <body>
   <div class="sim-bar">
-    <strong>Quick Onboard v0.2.0 本地仿真预览</strong>
+    <strong>Quick Onboard v0.2.1 本地仿真预览</strong>
     <button class="sim-btn" id="btn-theme">🌙 切换暗色</button>
     <button class="sim-btn" id="btn-mobile">📱 手机视图 (410px)</button>
     <button class="sim-btn" id="btn-fire-btn">🎛️ 模拟按下无线开关</button>
@@ -468,7 +468,7 @@
     };
 
     const panel = document.getElementById("panel");
-    panel.panel = { config: { version: "0.2.0", flash_seconds: 3, sidebar_title: "设备快录" } };
+    panel.panel = { config: { version: "0.2.1", flash_seconds: 3, sidebar_title: "设备快录" } };
     panel.narrow = false;
     panel.hass = mockHass;
 
