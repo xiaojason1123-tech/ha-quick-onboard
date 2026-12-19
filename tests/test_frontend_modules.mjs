@@ -28,6 +28,21 @@ import {
   parseDevicesYaml,
 } from "../custom_components/quick_onboard/frontend/yaml-sync.js";
 import { UndoManager } from "../custom_components/quick_onboard/frontend/undo.js";
+import {
+  ICONS,
+  getDeviceCategory,
+  getDomainIcon,
+  getDomainTintClass,
+} from "../custom_components/quick_onboard/frontend/constants.js";
+import {
+  I18N,
+  SEVERITY_META,
+  formatDiffField,
+  formatDiffValue,
+  formatEntityState,
+  formatEventType,
+  getDomainLabel,
+} from "../custom_components/quick_onboard/frontend/i18n.js";
 
 // -------------------- Smart Engine Tests --------------------
 
@@ -386,4 +401,123 @@ test("UndoManager reverses device, renamed entity_id, and Assist exposure cleanl
   assert.equal(calls[2].type, "homeassistant/expose_entity");
   assert.deepEqual(calls[2].entity_ids, ["light.dimmer_1"]);
   assert.equal(calls[2].should_expose, false);
+});
+
+// -------------------- Localization & Iconography Tests --------------------
+
+test("I18N zh and en have identical key parity", () => {
+  const zhKeys = Object.keys(I18N.zh).sort();
+  const enKeys = Object.keys(I18N.en).sort();
+  assert.deepEqual(zhKeys, enKeys);
+});
+
+test("formatEntityState localizes switch on/off, light, button, event, and offline with valid icons", () => {
+  const swOn = formatEntityState({ domain: "switch", state: "on", lang: "zh" });
+  assert.equal(swOn.text, "已开启");
+  assert.equal(swOn.iconName, "toggleOn");
+  assert.equal(swOn.tone, "on");
+  assert.ok(ICONS[swOn.iconName]);
+
+  const swOff = formatEntityState({ domain: "switch", state: "off", lang: "zh", compact: true });
+  assert.equal(swOff.text, "关");
+  assert.equal(swOff.iconName, "toggleOff");
+  assert.equal(swOff.tone, "off");
+  assert.ok(ICONS[swOff.iconName]);
+
+  const lightOn = formatEntityState({
+    domain: "light",
+    state: "on",
+    attributes: { brightness: 128 },
+    lang: "zh",
+    compact: true,
+  });
+  assert.equal(lightOn.text, "开 50%");
+  assert.equal(lightOn.iconName, "bulbOn");
+  assert.ok(ICONS[lightOn.iconName]);
+
+  const idBtn = formatEntityState({ domain: "button", state: "unknown", isIdentify: true, lang: "zh" });
+  assert.equal(idBtn.text, "识别按键");
+  assert.equal(idBtn.iconName, "bell");
+
+  const regBtn = formatEntityState({ domain: "button", state: "unknown", isIdentify: false, lang: "zh" });
+  assert.equal(regBtn.text, "按键");
+  assert.equal(regBtn.iconName, "buttonPress");
+  assert.ok(ICONS[regBtn.iconName]);
+
+  const ev = formatEntityState({
+    domain: "event",
+    state: "2026-12-19T12:00:00Z",
+    attributes: { event_type: "flip180" },
+    lang: "zh",
+  });
+  assert.equal(ev.text, "翻转 180°");
+  assert.equal(formatEventType("single_press", "zh"), "单击");
+
+  const offline = formatEntityState({ domain: "switch", state: "unavailable", lang: "zh" });
+  assert.equal(offline.text, "离线");
+  assert.equal(offline.iconName, "wifiOff");
+  assert.ok(ICONS[offline.iconName]);
+});
+
+test("formatDiffField and formatDiffValue translate name, labels, assist ON/OFF, and entity fields into Chinese with icons", () => {
+  const labels = [
+    { label_id: "away_off", name: "离家必关" },
+    { label_id: "ambient_light", name: "调光氛围" },
+  ];
+
+  const fName = formatDiffField("name", "zh");
+  assert.equal(fName.label, "名称");
+  assert.ok(ICONS[fName.iconName]);
+
+  const fLabels = formatDiffField("labels", "zh");
+  assert.equal(fLabels.label, "标签");
+  assert.ok(ICONS[fLabels.iconName]);
+
+  const vLabels = formatDiffValue("labels", "away_off, ambient_light", { lang: "zh", labels });
+  assert.equal(vLabels.text, "离家必关、调光氛围");
+
+  const fEntAssist = formatDiffField("switch.wall_1 Assist", "zh");
+  assert.equal(fEntAssist.label, "switch.wall_1 · 语音暴露");
+  assert.equal(fEntAssist.baseKey, "assist");
+
+  const vOn = formatDiffValue("assist", "ON", { lang: "zh" });
+  assert.equal(vOn.text, "开启");
+  assert.equal(vOn.iconName, "toggleOn");
+
+  const vOff = formatDiffValue("assist", "OFF", { lang: "zh" });
+  assert.equal(vOff.text, "关闭");
+  assert.equal(vOff.iconName, "toggleOff");
+
+  const vHidden = formatDiffValue("hidden", "true", { lang: "zh" });
+  assert.equal(vHidden.text, "已隐藏");
+  assert.equal(vHidden.iconName, "eyeOff");
+});
+
+test("All domain, category, and severity icon keys resolve to valid inline SVGs", () => {
+  const domains = [
+    "light",
+    "switch",
+    "button",
+    "cover",
+    "climate",
+    "fan",
+    "event",
+    "sensor",
+    "binary_sensor",
+    "lock",
+    "vacuum",
+    "media_player",
+    "camera",
+  ];
+  for (const d of domains) {
+    const ic = getDomainIcon(d);
+    assert.ok(ICONS[ic], `Missing icon ${ic} for domain ${d}`);
+    assert.ok(getDomainLabel(d, "zh").length > 0);
+    assert.ok(typeof getDomainTintClass(d) === "string");
+    const cat = getDeviceCategory([{ entity_id: `${d}.sample` }]);
+    assert.ok(ICONS[cat.iconName], `Missing category icon ${cat.iconName}`);
+  }
+  for (const sev of Object.values(SEVERITY_META.zh)) {
+    assert.ok(ICONS[sev.iconName], `Missing severity icon ${sev.iconName}`);
+  }
 });

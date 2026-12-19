@@ -1,5 +1,5 @@
 /**
- * Quick Onboard — Bilingual (zh / en) UI strings and domain names.
+ * Quick Onboard — Bilingual (zh / en) UI strings, domain names, state formatters, and diff labels.
  */
 
 export const DOMAIN_NAMES = {
@@ -20,6 +20,16 @@ export const DOMAIN_NAMES = {
     alarm_control_panel: "安防",
     number: "数值",
     select: "选项",
+    update: "固件",
+    scene: "场景",
+    script: "脚本",
+    remote: "遥控",
+    humidifier: "加湿器",
+    water_heater: "热水器",
+    valve: "阀门",
+    siren: "警报",
+    text: "文本",
+    device_tracker: "定位",
   },
   en: {
     light: "Light",
@@ -38,8 +48,381 @@ export const DOMAIN_NAMES = {
     alarm_control_panel: "Alarm",
     number: "Number",
     select: "Select",
+    update: "Update",
+    scene: "Scene",
+    script: "Script",
+    remote: "Remote",
+    humidifier: "Humidifier",
+    water_heater: "Water Heater",
+    valve: "Valve",
+    siren: "Siren",
+    text: "Text",
+    device_tracker: "Tracker",
   },
 };
+
+export const COLOR_NAMES = {
+  zh: {
+    red: "红色",
+    orange: "橙色",
+    amber: "琥珀色",
+    green: "绿色",
+    teal: "青绿色",
+    cyan: "青色",
+    blue: "蓝色",
+    indigo: "靛蓝色",
+    purple: "紫色",
+    pink: "粉色",
+    brown: "棕色",
+    "blue-grey": "蓝灰色",
+  },
+  en: {
+    red: "Red",
+    orange: "Orange",
+    amber: "Amber",
+    green: "Green",
+    teal: "Teal",
+    cyan: "Cyan",
+    blue: "Blue",
+    indigo: "Indigo",
+    purple: "Purple",
+    pink: "Pink",
+    brown: "Brown",
+    "blue-grey": "Blue Grey",
+  },
+};
+
+export const SEVERITY_META = {
+  zh: {
+    high: { label: "高风险", iconName: "warn" },
+    medium: { label: "建议优化", iconName: "info" },
+    info: { label: "提醒", iconName: "info" },
+  },
+  en: {
+    high: { label: "High", iconName: "warn" },
+    medium: { label: "Medium", iconName: "info" },
+    info: { label: "Info", iconName: "info" },
+  },
+};
+
+export const DIFF_FIELD_META = {
+  zh: {
+    name: { label: "名称", iconName: "edit" },
+    area: { label: "房间", iconName: "room" },
+    labels: { label: "标签", iconName: "tag" },
+    aliases: { label: "语音别名", iconName: "message" },
+    assist: { label: "语音暴露", iconName: "mic" },
+    entity_id: { label: "实体 ID", iconName: "hash" },
+    hidden: { label: "隐藏状态", iconName: "eyeOff" },
+  },
+  en: {
+    name: { label: "Name", iconName: "edit" },
+    area: { label: "Area", iconName: "room" },
+    labels: { label: "Labels", iconName: "tag" },
+    aliases: { label: "Aliases", iconName: "message" },
+    assist: { label: "Voice Assist", iconName: "mic" },
+    entity_id: { label: "Entity ID", iconName: "hash" },
+    hidden: { label: "Hidden", iconName: "eyeOff" },
+  },
+};
+
+const EVENT_TYPE_LABELS_ZH = {
+  single: "单击",
+  single_press: "单击",
+  press: "按下",
+  double: "双击",
+  double_press: "双击",
+  triple: "三击",
+  quadruple: "四击",
+  long: "长按",
+  long_press: "长按",
+  hold: "长按",
+  release: "松开",
+  flip90: "翻转 90°",
+  flip180: "翻转 180°",
+  shake: "摇晃",
+  rotate: "旋转",
+  rotate_left: "左旋",
+  rotate_right: "右旋",
+  tap: "轻敲",
+  slide: "滑动",
+  fall: "跌落",
+};
+
+/**
+ * Format a localized entity domain label.
+ */
+export function getDomainLabel(domain, lang = "zh") {
+  const table = DOMAIN_NAMES[lang === "en" ? "en" : "zh"];
+  return table[domain] || domain;
+}
+
+/**
+ * Format a localized event type name (for wireless buttons / cubes).
+ */
+export function formatEventType(eventType, lang = "zh") {
+  const raw = String(eventType || "").trim();
+  if (!raw) return "";
+  if (lang === "en") return raw.replace(/_/g, " ");
+  const key = raw.toLowerCase();
+  return EVENT_TYPE_LABELS_ZH[key] || raw;
+}
+
+/**
+ * Format a live Home Assistant entity state into a localized label + semantic icon + tone.
+ * Returns { text, iconName, tone } where tone is one of:
+ * "light-on" | "on" | "off" | "offline" | "warn" | "heat" | "cool" | "info" | "muted"
+ */
+export function formatEntityState({
+  domain,
+  state,
+  attributes = {},
+  isIdentify = false,
+  lang = "zh",
+  compact = false,
+}) {
+  const isZh = lang !== "en";
+  const st = String(state ?? "").trim();
+  const low = st.toLowerCase();
+  const unit = attributes?.unit_of_measurement || "";
+  const dc = String(attributes?.device_class || "").toLowerCase();
+
+  if (domain === "button") {
+    if (low === "unavailable") {
+      return { text: isZh ? "离线" : "Offline", iconName: "wifiOff", tone: "offline" };
+    }
+    return isIdentify
+      ? { text: isZh ? "识别按键" : "Identify", iconName: "bell", tone: "info" }
+      : { text: isZh ? "按键" : "Button", iconName: "buttonPress", tone: "muted" };
+  }
+
+  if (low === "unavailable") {
+    return { text: isZh ? "离线" : "Offline", iconName: "wifiOff", tone: "offline" };
+  }
+  if (!st || low === "unknown") {
+    return { text: isZh ? "未知" : "Unknown", iconName: "info", tone: "muted" };
+  }
+
+  if (domain === "light") {
+    if (low === "on") {
+      const pct =
+        typeof attributes?.brightness === "number"
+          ? `${Math.round((attributes.brightness / 255) * 100)}%`
+          : "";
+      const base = isZh ? (compact ? "开" : "已开") : "ON";
+      return { text: pct ? `${base} ${pct}` : base, iconName: "bulbOn", tone: "light-on" };
+    }
+    if (low === "off") {
+      return { text: isZh ? (compact ? "关" : "已关") : "OFF", iconName: "catLight", tone: "off" };
+    }
+  }
+
+  if (domain === "switch") {
+    if (low === "on") {
+      return { text: isZh ? (compact ? "开" : "已开启") : "ON", iconName: "toggleOn", tone: "on" };
+    }
+    if (low === "off") {
+      return { text: isZh ? (compact ? "关" : "已关闭") : "OFF", iconName: "toggleOff", tone: "off" };
+    }
+  }
+
+  if (domain === "fan") {
+    if (low === "on") {
+      return { text: isZh ? (compact ? "开" : "运行中") : "ON", iconName: "catFan", tone: "on" };
+    }
+    if (low === "off") {
+      return { text: isZh ? (compact ? "关" : "已关闭") : "OFF", iconName: "toggleOff", tone: "off" };
+    }
+  }
+
+  if (domain === "cover") {
+    const pos = typeof attributes?.current_position === "number" ? attributes.current_position : null;
+    if (low === "open" || low === "opening") {
+      if (pos !== null) {
+        return {
+          text: isZh ? `开 ${pos}%` : `Open ${pos}%`,
+          iconName: "cover",
+          tone: pos > 0 ? "info" : "off",
+        };
+      }
+      return {
+        text: isZh ? (low === "opening" ? "打开中" : "已打开") : low === "opening" ? "Opening" : "Open",
+        iconName: "cover",
+        tone: "info",
+      };
+    }
+    if (low === "closed" || low === "closing") {
+      return {
+        text: isZh ? (low === "closing" ? "关闭中" : "已关闭") : low === "closing" ? "Closing" : "Closed",
+        iconName: "cover",
+        tone: "off",
+      };
+    }
+  }
+
+  if (domain === "climate") {
+    if (low === "heat") return { text: isZh ? "制热" : "Heat", iconName: "flame", tone: "heat" };
+    if (low === "cool") return { text: isZh ? "制冷" : "Cool", iconName: "snowflake", tone: "cool" };
+    if (low === "heat_cool" || low === "auto") {
+      return { text: isZh ? "自动" : "Auto", iconName: "catClimate", tone: "info" };
+    }
+    if (low === "dry") return { text: isZh ? "除湿" : "Dry", iconName: "catClimate", tone: "info" };
+    if (low === "fan_only") return { text: isZh ? "送风" : "Fan", iconName: "catFan", tone: "info" };
+    if (low === "off") {
+      return { text: isZh ? (compact ? "关" : "已关闭") : "OFF", iconName: "toggleOff", tone: "off" };
+    }
+  }
+
+  if (domain === "lock") {
+    if (low === "locked") return { text: isZh ? "已上锁" : "Locked", iconName: "lock", tone: "on" };
+    if (low === "unlocked") return { text: isZh ? "已解锁" : "Unlocked", iconName: "unlock", tone: "warn" };
+  }
+
+  if (domain === "binary_sensor") {
+    const isDoor = ["door", "window", "opening", "garage_door"].includes(dc);
+    const isMotion = ["motion", "occupancy", "presence"].includes(dc);
+    const isAlert = ["moisture", "smoke", "gas", "problem", "safety", "tamper"].includes(dc);
+    if (low === "on") {
+      const text = isZh
+        ? isDoor
+          ? "已打开"
+          : isMotion
+          ? "有人"
+          : isAlert
+          ? "告警"
+          : "已触发"
+        : isDoor
+        ? "Open"
+        : isMotion
+        ? "Detected"
+        : isAlert
+        ? "Alert"
+        : "On";
+      return { text, iconName: "binaryOn", tone: isAlert ? "warn" : "on" };
+    }
+    if (low === "off") {
+      const text = isZh
+        ? isDoor
+          ? "已闭合"
+          : isMotion
+          ? "无人"
+          : "正常"
+        : isDoor
+        ? "Closed"
+        : isMotion
+        ? "Clear"
+        : "Clear";
+      return { text, iconName: "binaryOff", tone: "off" };
+    }
+  }
+
+  if (domain === "event") {
+    const evType = formatEventType(attributes?.event_type, lang);
+    return {
+      text: evType || (isZh ? "就绪" : "Ready"),
+      iconName: "catRemote",
+      tone: evType ? "info" : "muted",
+    };
+  }
+
+  if (domain === "sensor") {
+    const num = Number(st);
+    if (dc === "battery" && Number.isFinite(num)) {
+      const lowBat = num >= 0 && num < 20;
+      return {
+        text: `${Math.round(num)}%`,
+        iconName: lowBat ? "batteryLow" : "battery",
+        tone: lowBat ? "warn" : "muted",
+      };
+    }
+    if (dc === "temperature" || unit === "°C" || unit === "°F") {
+      return { text: `${st}${unit ? " " + unit : ""}`, iconName: "catClimate", tone: "muted" };
+    }
+    return { text: `${st}${unit ? " " + unit : ""}`, iconName: "catSensor", tone: "muted" };
+  }
+
+  // Generic state translations
+  if (low === "on") return { text: isZh ? "开启" : "ON", iconName: "toggleOn", tone: "on" };
+  if (low === "off") return { text: isZh ? "关闭" : "OFF", iconName: "toggleOff", tone: "off" };
+  if (low === "idle") return { text: isZh ? "空闲" : "Idle", iconName: "info", tone: "muted" };
+  if (low === "standby") return { text: isZh ? "待机" : "Standby", iconName: "power", tone: "muted" };
+  if (low === "playing") return { text: isZh ? "播放中" : "Playing", iconName: "catMedia", tone: "on" };
+  if (low === "paused") return { text: isZh ? "已暂停" : "Paused", iconName: "catMedia", tone: "muted" };
+  if (low === "cleaning") return { text: isZh ? "清扫中" : "Cleaning", iconName: "catVacuum", tone: "on" };
+  if (low === "docked") return { text: isZh ? "已回充" : "Docked", iconName: "catVacuum", tone: "muted" };
+  if (low === "home") return { text: isZh ? "在家" : "Home", iconName: "room", tone: "on" };
+  if (low === "not_home") return { text: isZh ? "离家" : "Away", iconName: "room", tone: "muted" };
+
+  return { text: `${st}${unit ? " " + unit : ""}`, iconName: "", tone: "muted" };
+}
+
+/**
+ * Localize AI / YAML diff field keys (e.g. "name", "labels", "light.x labels") with an icon key.
+ * Returns { label, iconName, baseKey }
+ */
+export function formatDiffField(rawField, lang = "zh") {
+  const isZh = lang !== "en";
+  const table = DIFF_FIELD_META[isZh ? "zh" : "en"];
+  const raw = String(rawField || "").trim();
+  const low = raw.toLowerCase();
+
+  if (table[low]) {
+    return { label: table[low].label, iconName: table[low].iconName, baseKey: low };
+  }
+
+  // Match entity-scoped diff fields like "light.study_strip labels" or "switch.s1 Assist"
+  const m = raw.match(/^([a-z0-9_]+\.[a-z0-9_]+)\s+([a-z_]+)$/i);
+  if (m) {
+    const eid = m[1];
+    const subKey = m[2].toLowerCase();
+    const meta = table[subKey];
+    if (meta) {
+      return { label: `${eid} · ${meta.label}`, iconName: meta.iconName, baseKey: subKey };
+    }
+  }
+
+  return { label: raw, iconName: "edit", baseKey: low };
+}
+
+/**
+ * Localize AI / YAML diff values (e.g., ON/OFF, true/false, label IDs -> display names).
+ * Returns { text, iconName }
+ */
+export function formatDiffValue(baseKey, rawVal, { lang = "zh", labels = [] } = {}) {
+  const isZh = lang !== "en";
+  const val = String(rawVal ?? "").trim();
+  if (!val || val === "—") return { text: "—", iconName: "" };
+
+  if (baseKey === "assist") {
+    if (val.toUpperCase() === "ON") {
+      return { text: isZh ? "开启" : "ON", iconName: "toggleOn" };
+    }
+    if (val.toUpperCase() === "OFF") {
+      return { text: isZh ? "关闭" : "OFF", iconName: "toggleOff" };
+    }
+  }
+
+  if (baseKey === "hidden") {
+    if (val.toLowerCase() === "true") {
+      return { text: isZh ? "已隐藏" : "Hidden", iconName: "eyeOff" };
+    }
+    if (val.toLowerCase() === "false") {
+      return { text: isZh ? "显示" : "Visible", iconName: "eye" };
+    }
+  }
+
+  if (baseKey === "labels" && labels.length > 0) {
+    const byId = new Map(labels.map((l) => [l.label_id, l.name]));
+    const mapped = val
+      .split(/\s*,\s*/)
+      .filter(Boolean)
+      .map((item) => byId.get(item) || item)
+      .join("、");
+    return { text: mapped || val, iconName: "" };
+  }
+
+  return { text: val, iconName: "" };
+}
 
 export const I18N = {
   zh: {
@@ -47,11 +430,13 @@ export const I18N = {
     liveListen: "实时监听",
     liveListening: "监听中",
     liveHint: "实时监听已开启 — 按无线开关、翻魔方或触发传感器将立即置顶",
+    liveCatchError: "实时监听启动失败",
     editNow: "去编辑",
     clearLive: "清空",
     walkMode: "巡房模式",
     walkModeActive: (name) => `巡房：${name}`,
-    walkBannerHint: (name, done, total) => `已锁定「${name}」— 打开待整理设备将自动预选房间并顺延序号（本房已整理 ${done}/${total}）`,
+    walkBannerHint: (name, done, total) =>
+      `已锁定「${name}」— 打开待整理设备将自动预选房间并顺延序号（本房已整理 ${done}/${total}）`,
     walkSelectRoom: "选择巡房目标房间",
     walkExit: "退出巡房",
     auditBtn: "体检",
@@ -59,18 +444,19 @@ export const I18N = {
     auditClean: "太棒了！当前全屋设备配置很健康，未发现异常项",
     auditSummary: (total) => `共检出 ${total} 项可优化或需关注的问题`,
     auditFixBtn: (n) => `一键修复 (${n})`,
+    auditFixUndoLabel: (n) => `体检一键修复 (${n})`,
     auditLocateBtn: "查看定位",
     auditFixedToast: (n) => `已完成一键修复（${n} 项），支持随时撤销`,
-    auditRuleIdentify: "未隐藏的 Identify 识别按钮",
-    auditRuleIdentifyDesc: "认亲完成后建议隐藏识别按钮并关闭语音暴露，避免仪表盘与语音列表杂乱",
+    auditRuleIdentify: "未隐藏的设备识别按键",
+    auditRuleIdentifyDesc: "认亲完成后建议隐藏识别按键并关闭语音暴露，避免仪表盘与语音列表杂乱",
     auditRuleDuplicate: "设备名称重复",
     auditRuleDuplicateDesc: "同名设备会导致语音助手与自动化难以区分，建议添加方位或序号",
-    auditRuleAssist: "疑似误暴露给 Assist 语音/AI",
+    auditRuleAssist: "疑似误暴露给语音助手 / AI",
     auditRuleAssistDesc: "常供电保护开关、电池/诊断传感或隐藏实体不应暴露给语音控制",
     auditRuleRedundant: "主实体名称冗余后缀",
-    auditRuleRedundantDesc: "单功能主实体名保留了 Lightbulb / Switch 等通用词，建议清空继承设备名",
+    auditRuleRedundantDesc: "单功能主实体仍保留了灯泡 / 开关等通用后缀，建议清空以自动继承设备名",
     auditRuleOffline: "离线 / 不可用设备",
-    auditRuleOfflineDesc: "设备主实体当前处于 unavailable 状态，建议排查供电或网关连接",
+    auditRuleOfflineDesc: "设备主实体当前处于不可用（离线）状态，建议排查供电或网关连接",
     auditRuleLowBattery: "低电量设备 (<20%)",
     auditRuleLowBatteryDesc: "电量偏低，建议及时更换电池",
     undoBtn: "撤销",
@@ -81,6 +467,7 @@ export const I18N = {
     manageTitle: "管理房间与标签",
     manageAreasTab: "房间",
     manageLabelsTab: "标签",
+    manageDeviceCount: (n) => `${n} 台设备`,
     floorLabel: "所属楼层（可选）",
     noFloor: "不指定楼层",
     editAreaTitle: "编辑房间",
@@ -98,8 +485,9 @@ export const I18N = {
     deleteBtn: "删除",
     newArea: "新建房间",
     newLabel: "新建标签",
-    yamlSyncBtn: "YAML",
-    exportYaml: "导出 YAML",
+    yamlSyncBtn: "配置同步",
+    yamlSyncUndoLabel: (n) => `配置导入同步 (${n})`,
+    exportYaml: "导出配置",
     importYaml: "导入同步",
     refresh: "刷新",
     progressShort: (done, total) => `${done} / ${total}`,
@@ -124,9 +512,9 @@ export const I18N = {
     batchSelectedCount: (n) => `已选 ${n} 台`,
     batchAreaBtn: "批量分房",
     batchLabelBtn: "批量标签",
-    batchAssistOnBtn: "开 Assist",
-    batchAssistOffBtn: "关 Assist",
-    batchHideIdentifyBtn: "隐识别键",
+    batchAssistOnBtn: "开启语音",
+    batchAssistOffBtn: "关闭语音",
+    batchHideIdentifyBtn: "隐藏识别键",
     batchAiPolishBtn: "AI 润色",
     batchModalAreaTitle: (n) => `为 ${n} 台设备批量分配房间`,
     batchModalLabelTitle: (n) => `为 ${n} 台设备批量设置标签`,
@@ -143,6 +531,7 @@ export const I18N = {
     flashing: "复原",
     jogCover: "微动",
     identify: "识别",
+    pressButton: "触发",
     testSwitch: "试切 2s",
     noDevices: "当前筛选条件下没有设备",
     loading: "正在读取 Home Assistant 注册表…",
@@ -154,9 +543,9 @@ export const I18N = {
     prependAreaBtn: "加房间前缀",
     deviceLabelsLabel: "设备标签",
     editorEntities: "实体配置",
-    editorQuickAssistLabel: "主实体 Assist 语音/AI 暴露",
+    editorQuickAssistLabel: "主实体语音助手暴露",
     editorQuickLabelsLabel: "主实体标签",
-    expandAdvanced: "展开进阶设置（entity_id / 口语别名 / 全部实体）",
+    expandAdvanced: "展开进阶设置（实体 ID / 口语别名 / 全部实体）",
     collapseAdvanced: "收起进阶设置",
     smartBannerTitle: "已智能预填",
     smartRestoreBtn: "还原原值",
@@ -164,9 +553,9 @@ export const I18N = {
     aiSuggestBtn: "AI 建议",
     aiLoading: "AI 思考中…",
     aiModalTitle: "AI 润色建议预览",
-    aiAgentLabel: "Conversation Agent",
+    aiAgentLabel: "对话助手（AI 引擎）",
     aiAgentBuiltInTag: "内置规则（非大模型）",
-    aiNoAgentHint: "未发现外部 LLM Agent，请在 HA 设置中添加 OpenAI / Gemini / Ollama 等 Conversation 集成后使用",
+    aiNoAgentHint: "未发现外部大模型助手，请在系统设置中添加 OpenAI / Gemini / Ollama 等对话集成后使用",
     aiNoChanges: "AI 认为当前设备命名与标签已足够规范，无需改动",
     aiApplySelected: (n) => `应用选中 (${n})`,
     aiAppliedDraftToast: "已将 AI 建议填入当前草稿，检查后点击保存",
@@ -174,25 +563,26 @@ export const I18N = {
     aiErrorPrefix: "AI 调用失败",
     strategySmart: "智能英文",
     strategyKeep: "保留原 ID",
-    strategyManual: "手动",
-    lockedBanner: "已整理设备：为防自动化和仪表盘断链，entity_id 已默认锁定",
+    strategyManual: "手动修改",
+    lockedBanner: "已整理设备：为防自动化和仪表盘断链，实体 ID 已默认锁定",
     unlockBtn: "解锁修改",
-    autoHideIdentify: "保存时自动隐藏 Identify 识别按钮",
+    autoHideIdentify: "保存时自动隐藏设备识别按键",
     singlePrimaryHint: "单功能主实体：名称留空即可继承设备名，避免重复后缀",
     entityNameLabel: "实体名称",
-    entityNamePlaceholderSingle: "留空 = 继承设备名",
+    entityNamePlaceholderSingle: "留空 = 自动继承设备名",
     entityNamePlaceholderMulti: "简洁角色名，如：照明 / 暖风 / 左键",
-    entityIdLabel: "entity_id",
+    entityIdLabel: "实体 ID",
     aliasesLabel: "口语别名（逗号分隔）",
     aliasesPlaceholder: "如：书房灯带, 吊柜灯带",
-    assistExpose: "Assist 语音/AI",
+    assistExpose: "语音助手暴露",
     hiddenToggle: "隐藏实体",
     alwaysOnGuard: "常供电保护",
-    alwaysOnApplied: "已设为常供电保护：隐藏 + 关闭 Assist + 自动打标",
-    alwaysOnNoLabel: "已隐藏并关闭 Assist（尚未建「常供电」标签，可点击管理补充）",
+    alwaysOnApplied: "已设为常供电保护：已隐藏 + 关闭语音暴露 + 自动打标",
+    alwaysOnNoLabel: "已隐藏并关闭语音暴露（尚未建「常供电」标签，可点击管理补充）",
     showDisabled: (n) => `查看已停用实体 (${n})`,
     hideDisabled: "收起已停用实体",
     cancel: "取消",
+    close: "关闭",
     save: "保存",
     saveNext: "保存并下一台",
     saveFlashNext: "保存并闪下一盏",
@@ -205,15 +595,17 @@ export const I18N = {
     confirmSwitchBody: (name, eid) =>
       `即将临时翻转「${name}」（${eid}）并在 2 秒后自动复原。\n\n请确认该回路未连接路由器、NAS、网关或常供电智能灯，避免误断电。`,
     confirmSwitchOk: "确认安全，试切 2 秒",
-    confirmUnlockTitle: "解锁修改 entity_id？",
+    confirmUnlockTitle: "解锁修改实体 ID？",
     confirmUnlockBody:
-      "该设备此前已完成整理。修改 entity_id 不会自动同步更新现有自动化、脚本或仪表盘引用。\n\n确定解锁修改吗？",
+      "该设备此前已完成整理。修改实体 ID 不会自动同步更新现有自动化、脚本或仪表盘引用。\n\n确定解锁修改吗？",
     confirmUnlockOk: "确认解锁",
     createAreaTitle: "新建房间",
     areaNameLabel: "房间名称 *",
-    areaNamePlaceholder: "例如：书房 / Living Room",
-    areaIconLabel: "MDI 图标（可选）",
+    areaNamePlaceholder: "例如：书房 / 客厅",
+    areaIconLabel: "房间图标（可选）",
+    areaIconPlaceholder: "例如：mdi:sofa",
     areaAliasesLabel: "口语别名（逗号分隔，可选）",
+    areaAliasesPlaceholder: "例如：大厅, 会客厅",
     areaLabelsLabel: "区域标签（可选）",
     createBtn: "创建",
     updateBtn: "保存修改",
@@ -222,25 +614,30 @@ export const I18N = {
     labelNameLabel: "标签名称 *",
     labelNamePlaceholder: "例如：常供电勿关 / 离家必关",
     labelColorLabel: "标签颜色",
-    labelIconLabel: "MDI 图标（可选）",
+    labelIconLabel: "标签图标（可选）",
+    labelIconPlaceholder: "例如：mdi:tag",
     labelDescLabel: "备注说明（可选）",
+    labelDescPlaceholder: "例如：用于区分常通电继电器",
     labelCreated: "标签已创建",
-    exportTitle: "YAML 台账同步（导出 / 导入）",
+    exportTitle: "设备台账同步（YAML 导出 / 导入）",
     exportScopeAll: "当前可见设备",
     exportScopeDone: "仅已整理设备",
-    copyYaml: "复制 YAML",
+    copyYaml: "复制配置",
     downloadYaml: "下载文件",
-    importPastePlaceholder: "在此粘贴之前导出的 devices.yaml 内容，或点击上方上传文件…",
-    importUploadBtn: "上传 YAML 文件",
+    importPastePlaceholder: "在此粘贴之前导出的设备配置文件（YAML），或点击上方上传文件…",
+    importUploadBtn: "上传配置文件",
     importParseBtn: "解析并比对差异",
-    importNoDiff: "导入内容与当前 HA 注册表完全一致，无需变更",
-    importUnmatched: (n) => `有 ${n} 台 YAML 设备未在当前 HA 中匹配到（已自动跳过）`,
-    importEntityIdWarn: "包含 entity_id 变更（默认不勾选，防自动化断链）",
+    importNoDiff: "导入内容与当前注册表完全一致，无需变更",
+    importUnmatched: (n) => `有 ${n} 台配置中的设备未在当前系统中匹配到（已自动跳过）`,
+    importDiffCount: (n) => `${n} 项变更`,
+    importEntityIdWarn: "包含实体 ID 变更（默认锁定，防自动化断链）",
+    importAllowEntityId: "允许改实体 ID",
+    importLockEntityId: "锁定实体 ID",
     importApplyBtn: (n) => `回写选中项 (${n})`,
     importDoneToast: (n) => `已回写 ${n} 台设备配置，支持随时撤销`,
     copiedToast: "已复制到剪贴板",
     copyFailedToast: "复制失败，请手动选择复制",
-    identifySent: "已发送 Identify 识别信号",
+    identifySent: "已发送设备识别信号",
     coverJogged: "窗帘已微动，4 秒后自动复原",
     coverOpenStop: "位置未知：已短动 2.5 秒并停止",
     lightFlashing: (s) => `已点亮/闪烁，${s} 秒后复原`,
@@ -249,17 +646,24 @@ export const I18N = {
     unknownModel: "未标注型号",
     unknownIntegration: "其他集成",
     requiredField: "请填写必填项",
+    ariaSelect: "选择设备",
+    ariaClose: "关闭弹窗",
+    ariaMenu: "展开菜单",
+    stateOnShort: "开",
+    stateOffShort: "关",
   },
   en: {
     appTitle: "Quick Onboard",
     liveListen: "Live Catch",
     liveListening: "Listening",
     liveHint: "Live Catch active — press a wireless button, flip a cube, or trigger a sensor to pin it here",
+    liveCatchError: "Failed to start Live Catch",
     editNow: "Edit",
     clearLive: "Clear",
     walkMode: "Room Walk",
     walkModeActive: (name) => `Walk: ${name}`,
-    walkBannerHint: (name, done, total) => `Locked to "${name}" — opening unorganized devices auto-assigns area & next number (${done}/${total} done here)`,
+    walkBannerHint: (name, done, total) =>
+      `Locked to "${name}" — opening unorganized devices auto-assigns area & next number (${done}/${total} done here)`,
     walkSelectRoom: "Pick target room for Room Walk",
     walkExit: "Exit Walk",
     auditBtn: "Audit",
@@ -267,6 +671,7 @@ export const I18N = {
     auditClean: "All clear! Your device registry looks clean and healthy.",
     auditSummary: (total) => `Found ${total} item(s) to optimize or review`,
     auditFixBtn: (n) => `Auto-Fix (${n})`,
+    auditFixUndoLabel: (n) => `Audit Auto-Fix (${n})`,
     auditLocateBtn: "Inspect",
     auditFixedToast: (n) => `Fixed ${n} item(s) — undoable anytime`,
     auditRuleIdentify: "Unhidden Identify Buttons",
@@ -289,6 +694,7 @@ export const I18N = {
     manageTitle: "Manage Areas & Labels",
     manageAreasTab: "Areas",
     manageLabelsTab: "Labels",
+    manageDeviceCount: (n) => `${n} device(s)`,
     floorLabel: "Floor (optional)",
     noFloor: "No Floor",
     editAreaTitle: "Edit Area",
@@ -307,6 +713,7 @@ export const I18N = {
     newArea: "New Area",
     newLabel: "New Label",
     yamlSyncBtn: "YAML",
+    yamlSyncUndoLabel: (n) => `YAML Sync (${n})`,
     exportYaml: "Export YAML",
     importYaml: "Import Sync",
     refresh: "Refresh",
@@ -351,6 +758,7 @@ export const I18N = {
     flashing: "Restore",
     jogCover: "Jog",
     identify: "Identify",
+    pressButton: "Press",
     testSwitch: "Test 2s",
     noDevices: "No devices match your filters",
     loading: "Loading Home Assistant registries…",
@@ -390,7 +798,7 @@ export const I18N = {
     entityNameLabel: "Entity Name",
     entityNamePlaceholderSingle: "Blank = inherit device name",
     entityNamePlaceholderMulti: "Short role, e.g., Light / Heater / Left",
-    entityIdLabel: "entity_id",
+    entityIdLabel: "Entity ID",
     aliasesLabel: "Voice Aliases (comma-separated)",
     aliasesPlaceholder: "e.g., Study Strip, Desk Light",
     assistExpose: "Assist Voice/AI",
@@ -401,6 +809,7 @@ export const I18N = {
     showDisabled: (n) => `Show disabled entities (${n})`,
     hideDisabled: "Hide disabled entities",
     cancel: "Cancel",
+    close: "Close",
     save: "Save",
     saveNext: "Save & Next",
     saveFlashNext: "Save & Flash Next",
@@ -413,15 +822,17 @@ export const I18N = {
     confirmSwitchBody: (name, eid) =>
       `About to toggle "${name}" (${eid}) and restore it after 2 seconds.\n\nConfirm this circuit is NOT powering a router, NAS, hub, or smart light.`,
     confirmSwitchOk: "Confirmed Safe, Test 2s",
-    confirmUnlockTitle: "Unlock entity_id?",
+    confirmUnlockTitle: "Unlock Entity ID?",
     confirmUnlockBody:
       "This device is already organized. Renaming an entity_id will NOT automatically update existing automations, scripts, or dashboards.\n\nUnlock editing anyway?",
     confirmUnlockOk: "Unlock Anyway",
     createAreaTitle: "New Area",
     areaNameLabel: "Area Name *",
     areaNamePlaceholder: "e.g., Study / Living Room",
-    areaIconLabel: "MDI Icon (optional)",
+    areaIconLabel: "Area Icon (optional)",
+    areaIconPlaceholder: "e.g., mdi:sofa",
     areaAliasesLabel: "Aliases (comma-separated, optional)",
+    areaAliasesPlaceholder: "e.g., Study, Office",
     areaLabelsLabel: "Area Labels (optional)",
     createBtn: "Create",
     updateBtn: "Save Changes",
@@ -430,8 +841,10 @@ export const I18N = {
     labelNameLabel: "Label Name *",
     labelNamePlaceholder: "e.g., Always-On Guard / Away Off",
     labelColorLabel: "Color",
-    labelIconLabel: "MDI Icon (optional)",
+    labelIconLabel: "Label Icon (optional)",
+    labelIconPlaceholder: "e.g., mdi:tag",
     labelDescLabel: "Description (optional)",
+    labelDescPlaceholder: "e.g., Protect always-on relays",
     labelCreated: "Label created",
     exportTitle: "YAML Inventory Sync (Export / Import)",
     exportScopeAll: "Current visible",
@@ -443,7 +856,10 @@ export const I18N = {
     importParseBtn: "Parse & Compare Diff",
     importNoDiff: "YAML matches your current Home Assistant registries — no changes needed",
     importUnmatched: (n) => `${n} YAML device(s) did not match current HA devices (skipped)`,
-    importEntityIdWarn: "Includes entity_id rename (unchecked by default to protect automations)",
+    importDiffCount: (n) => `${n} change(s)`,
+    importEntityIdWarn: "Includes entity_id rename (locked by default to protect automations)",
+    importAllowEntityId: "Allow entity_id rename",
+    importLockEntityId: "Lock entity_id",
     importApplyBtn: (n) => `Write Selected (${n})`,
     importDoneToast: (n) => `Synced ${n} device(s) from YAML — undoable anytime`,
     copiedToast: "Copied to clipboard",
@@ -457,5 +873,10 @@ export const I18N = {
     unknownModel: "Unknown Model",
     unknownIntegration: "Other",
     requiredField: "Please fill in required fields",
+    ariaSelect: "Select device",
+    ariaClose: "Close dialog",
+    ariaMenu: "Toggle menu",
+    stateOnShort: "ON",
+    stateOffShort: "OFF",
   },
 };

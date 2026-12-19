@@ -15,13 +15,25 @@ import {
   escapeHtml,
   getDeviceCategory,
   getDomain,
+  getDomainIcon,
+  getDomainTintClass,
   icon,
   isGenericDeviceName,
   isIdentifyEntity,
   isPrimaryControllable,
   resolveColor,
 } from "./constants.js";
-import { DOMAIN_NAMES, I18N } from "./i18n.js";
+import {
+  COLOR_NAMES,
+  DOMAIN_NAMES,
+  I18N,
+  SEVERITY_META,
+  formatDiffField,
+  formatDiffValue,
+  formatEntityState,
+  formatEventType,
+  getDomainLabel,
+} from "./i18n.js";
 import { STYLES } from "./styles.js";
 import {
   PatternMemory,
@@ -414,31 +426,36 @@ export class QuickOnboardPanel extends HTMLElement {
   _getDeviceLiveBadges(ents) {
     const badges = [];
     const states = this._hass?.states || {};
+    const lang = this._lang === "en" ? "en" : "zh";
     const primaries = ents.filter((e) => isPrimaryControllable(e));
 
     const knownStates = primaries.map((e) => states[e.entity_id]?.state).filter(Boolean);
     if (knownStates.length > 0 && knownStates.every((s) => s === "unavailable")) {
-      badges.push({ text: this._t.offlineBadge, cls: "offline" });
+      badges.push({ text: this._t.offlineBadge, cls: "offline", iconName: "wifiOff" });
       return badges;
     }
 
-    // Primary active state pill
+    // Primary state pill (shows clear ON/OFF + icon for lights, switches, covers, climate, fans, locks)
     const mainEnt = primaries.find((e) =>
-      ["light", "cover", "climate", "switch", "fan", "lock"].includes(getDomain(e.entity_id))
+      ["light", "switch", "cover", "climate", "fan", "lock"].includes(getDomain(e.entity_id))
     );
     if (mainEnt && states[mainEnt.entity_id]) {
       const st = states[mainEnt.entity_id];
       const dom = getDomain(mainEnt.entity_id);
-      if (dom === "light" && st.state === "on") {
-        const pct =
-          typeof st.attributes?.brightness === "number"
-            ? ` ${Math.round((st.attributes.brightness / 255) * 100)}%`
-            : "";
-        badges.push({ text: `ON${pct}`, cls: "on", entityId: mainEnt.entity_id });
-      } else if (dom === "cover" && typeof st.attributes?.current_position === "number") {
-        badges.push({ text: `${st.attributes.current_position}%`, cls: "", entityId: mainEnt.entity_id });
-      } else if (st.state === "on" || st.state === "heat" || st.state === "cool") {
-        badges.push({ text: st.state.toUpperCase(), cls: "on", entityId: mainEnt.entity_id });
+      const info = formatEntityState({
+        domain: dom,
+        state: st.state,
+        attributes: st.attributes,
+        lang,
+        compact: true,
+      });
+      if (info.text) {
+        badges.push({
+          text: info.text,
+          cls: info.tone,
+          iconName: info.iconName,
+          entityId: mainEnt.entity_id,
+        });
       }
     }
 
@@ -454,7 +471,11 @@ export class QuickOnboardPanel extends HTMLElement {
       if (!isBat) continue;
       const num = Number(st.state);
       if (Number.isFinite(num) && num >= 0 && num < 20) {
-        badges.push({ text: this._t.lowBatBadge(Math.round(num)), cls: "lowbat" });
+        badges.push({
+          text: this._t.lowBatBadge(Math.round(num)),
+          cls: "lowbat",
+          iconName: "batteryLow",
+        });
         break;
       }
     }
@@ -675,7 +696,7 @@ export class QuickOnboardPanel extends HTMLElement {
       );
     } catch (err) {
       this._liveEnabled = false;
-      this._toast(`Live Catch error: ${err?.message || err}`, "error");
+      this._toast(`${this._t.liveCatchError}: ${err?.message || err}`, "error");
     }
   }
 
@@ -708,10 +729,23 @@ export class QuickOnboardPanel extends HTMLElement {
     const device = this._devices.find((d) => d.id === regEntity.device_id);
     if (!device || (this._hideVirtual && this._isVirtualDevice(device))) return;
 
-    const detail =
-      domain === "event"
-        ? newState.attributes?.event_type || newState.state
-        : `${oldState?.state ?? "?"} → ${newState.state}`;
+    const lang = this._lang === "en" ? "en" : "zh";
+    let detail;
+    if (domain === "event") {
+      detail = formatEventType(newState.attributes?.event_type, lang) || newState.state;
+    } else {
+      const oldText = oldState
+        ? formatEntityState({ domain, state: oldState.state, attributes: oldState.attributes, lang, compact: true }).text
+        : "?";
+      const newText = formatEntityState({
+        domain,
+        state: newState.state,
+        attributes: newState.attributes,
+        lang,
+        compact: true,
+      }).text;
+      detail = `${oldText} → ${newText}`;
+    }
 
     this._liveEvents = [
       {
@@ -1302,7 +1336,7 @@ export class QuickOnboardPanel extends HTMLElement {
     const cat = this._auditResult.categories.find((c) => c.id === categoryId);
     if (!cat || !cat.autoFixable || !this._hass) return;
 
-    const undoTx = { label: `Audit Fix (${cat.items.length})`, devices: [], entities: [], exposes: [] };
+    const undoTx = { label: this._t.auditFixUndoLabel(cat.items.length), devices: [], entities: [], exposes: [] };
     let fixed = 0;
 
     try {
@@ -1788,7 +1822,7 @@ export class QuickOnboardPanel extends HTMLElement {
     if (selected.length === 0) return;
 
     const undoTx = {
-      label: `YAML Sync (${selected.length})`,
+      label: this._t.yamlSyncUndoLabel(selected.length),
       devices: [],
       entities: [],
       exposes: [],
@@ -2556,7 +2590,10 @@ export class QuickOnboardPanel extends HTMLElement {
       case "editor-entity-assist":
         if (this._editor) {
           const ent = this._editor.entities[Number(el.dataset.idx)];
-          if (ent) ent.assistExpose = el.checked;
+          if (ent) {
+            ent.assistExpose = el.checked;
+            this._render();
+          }
         }
         break;
       case "editor-entity-hidden":
@@ -2583,27 +2620,72 @@ export class QuickOnboardPanel extends HTMLElement {
 
   _patchLiveStates() {
     if (!this.shadowRoot || !this._hass?.states) return;
+    const lang = this._lang === "en" ? "en" : "zh";
     for (const el of this.shadowRoot.querySelectorAll("[data-live-state]")) {
-      const st = this._hass.states[el.dataset.liveState];
-      if (st) {
-        const unit = st.attributes?.unit_of_measurement ? ` ${st.attributes.unit_of_measurement}` : "";
-        el.textContent = `${st.state}${unit}`;
-      }
+      const eid = el.dataset.liveState;
+      const st = this._hass.states[eid];
+      if (!st) continue;
+      const domain = getDomain(eid);
+      const compact = el.dataset.liveCompact === "1";
+      const isIdentify = el.dataset.isIdentify === "1";
+      const info = formatEntityState({
+        domain,
+        state: st.state,
+        attributes: st.attributes,
+        isIdentify,
+        lang,
+        compact,
+      });
+      const baseClass = el.classList.contains("qo-live-pill") ? "qo-live-pill" : "qo-state-pill";
+      el.className = `${baseClass} ${info.tone}`;
+      el.innerHTML = `${info.iconName ? icon(info.iconName, "qo-ic qo-ic-sm") : ""}<span>${escapeHtml(info.text)}</span>`;
     }
   }
 
   // -------------------- Render Helpers --------------------
 
-  _renderToggleSwitch({ field, idx, checked, disabled, label, muted = false }) {
+  _renderToggleSwitch({
+    field,
+    idx,
+    checked,
+    disabled,
+    label,
+    muted = false,
+    iconOn = "",
+    iconOff = "",
+    showStateBadge = false,
+  }) {
     const idxAttr = idx !== undefined ? `data-idx="${idx}"` : "";
+    const icName = checked ? iconOn || iconOff : iconOff || iconOn;
+    const badgeHtml = showStateBadge
+      ? `<span class="qo-switch-badge">${escapeHtml(checked ? this._t.stateOnShort : this._t.stateOffShort)}</span>`
+      : "";
     return `
-      <label class="qo-switch-label ${muted ? "muted" : ""}">
+      <label class="qo-switch-label ${muted ? "muted" : ""} ${checked ? "is-on" : ""}">
         <span class="qo-switch">
           <input type="checkbox" data-field="${escapeHtml(field)}" ${idxAttr} ${checked ? "checked" : ""} ${disabled ? "disabled" : ""} />
           <span class="qo-switch-track"></span>
         </span>
-        <span>${label}</span>
+        <span class="qo-switch-text">
+          ${icName ? icon(icName, "qo-ic qo-ic-sm") : ""}
+          <span>${label}</span>
+          ${badgeHtml}
+        </span>
       </label>`;
+  }
+
+  _renderDiffRowHtml(ch) {
+    const lang = this._lang === "en" ? "en" : "zh";
+    const fieldMeta = formatDiffField(ch.field, lang);
+    const oldFmt = formatDiffValue(fieldMeta.baseKey, ch.oldVal, { lang, labels: this._labels });
+    const newFmt = formatDiffValue(fieldMeta.baseKey, ch.newVal, { lang, labels: this._labels });
+    return `
+      <div class="qo-diff-row">
+        <span class="qo-diff-key">${icon(fieldMeta.iconName, "qo-ic qo-ic-sm")}<span>${escapeHtml(fieldMeta.label)}</span></span>
+        <span class="qo-diff-old">${oldFmt.iconName ? icon(oldFmt.iconName, "qo-ic qo-ic-sm") : ""}<span>${escapeHtml(oldFmt.text)}</span></span>
+        <span class="qo-diff-arrow">→</span>
+        <span class="qo-diff-new">${newFmt.iconName ? icon(newFmt.iconName, "qo-ic qo-ic-sm") : ""}<span>${escapeHtml(newFmt.text)}</span></span>
+      </div>`;
   }
 
   _renderLabelChips(selectedSet, actionName, extraAttrs = "") {
@@ -2632,7 +2714,7 @@ export class QuickOnboardPanel extends HTMLElement {
             <div class="qo-live-sub">${escapeHtml(ev.entityId)} · ${escapeHtml(ev.detail)} · ${escapeHtml(ev.ts)}</div>
           </div>
           <button class="qo-btn qo-btn-primary qo-btn-sm" data-action="open-editor" data-device-id="${escapeHtml(ev.deviceId)}">
-            ${escapeHtml(this._t.editNow)}
+            ${icon("edit")}${escapeHtml(this._t.editNow)}
           </button>
         </div>`
       )
@@ -2671,7 +2753,7 @@ export class QuickOnboardPanel extends HTMLElement {
       const lid = caps.lights[0].entity_id;
       const active = this._activeTests.has(lid);
       quickButtons.push(
-        `<button class="qo-btn qo-btn-sm ${active ? "qo-btn-warn" : "qo-btn-tonal"}" data-action="flash-light" data-entity-id="${escapeHtml(lid)}">${icon("bolt")}${
+        `<button class="qo-btn qo-btn-sm ${active ? "qo-btn-warn" : "qo-btn-tonal"}" data-action="flash-light" data-entity-id="${escapeHtml(lid)}">${icon(active ? "undo" : "bolt")}${
           active ? escapeHtml(t.flashing) : escapeHtml(t.flashLight(this._flashSeconds))
         }</button>`
       );
@@ -2698,7 +2780,7 @@ export class QuickOnboardPanel extends HTMLElement {
           <div class="qo-card-lead">
             ${
               this._selectMode
-                ? `<button type="button" class="qo-check-btn ${isSelected ? "checked" : ""}" data-action="toggle-select-device" data-device-id="${escapeHtml(device.id)}" aria-label="Select">${icon("check")}</button>`
+                ? `<button type="button" class="qo-check-btn ${isSelected ? "checked" : ""}" data-action="toggle-select-device" data-device-id="${escapeHtml(device.id)}" aria-label="${escapeHtml(t.ariaSelect)}">${icon("check")}</button>`
                 : ""
             }
             <span class="qo-cat-badge ${cat.cssClass}">${icon(cat.iconName)}</span>
@@ -2711,7 +2793,8 @@ export class QuickOnboardPanel extends HTMLElement {
             </div>
           </div>
           <span class="qo-area-tag ${area ? "" : "empty"}">
-            ${area ? escapeHtml(area.name) : escapeHtml(t.unassignedArea)}
+            ${icon("room", "qo-ic qo-ic-sm")}
+            <span>${area ? escapeHtml(area.name) : escapeHtml(t.unassignedArea)}</span>
           </span>
         </div>
 
@@ -2722,8 +2805,8 @@ export class QuickOnboardPanel extends HTMLElement {
                   .map(
                     (b) =>
                       `<span class="qo-live-pill ${escapeHtml(b.cls)}" ${
-                        b.entityId ? `data-live-state="${escapeHtml(b.entityId)}"` : ""
-                      }>${escapeHtml(b.text)}</span>`
+                        b.entityId ? `data-live-state="${escapeHtml(b.entityId)}" data-live-compact="1"` : ""
+                      }>${b.iconName ? icon(b.iconName, "qo-ic qo-ic-sm") : ""}<span>${escapeHtml(b.text)}</span></span>`
                   )
                   .join("")}
                 ${labelChips}
@@ -2748,7 +2831,7 @@ export class QuickOnboardPanel extends HTMLElement {
         <div class="qo-group-right">
           ${
             this._selectMode
-              ? `<button type="button" class="qo-btn qo-btn-ghost qo-btn-sm" data-action="select-group" data-ids="${escapeHtml(idsCsv)}">${escapeHtml(this._t.batchSelectGroup)}</button>`
+              ? `<button type="button" class="qo-btn qo-btn-ghost qo-btn-sm" data-action="select-group" data-ids="${escapeHtml(idsCsv)}">${icon("checkSquare", "qo-ic qo-ic-sm")}${escapeHtml(this._t.batchSelectGroup)}</button>`
               : ""
           }
           <span>${list.length}</span>
@@ -2844,7 +2927,7 @@ export class QuickOnboardPanel extends HTMLElement {
       const lid = caps.lights[0].entity_id;
       const active = this._activeTests.has(lid);
       headerQuick.push(
-        `<button class="qo-btn qo-btn-sm ${active ? "qo-btn-warn" : "qo-btn-tonal"}" data-action="flash-light" data-entity-id="${escapeHtml(lid)}">${icon("bolt")}${
+        `<button class="qo-btn qo-btn-sm ${active ? "qo-btn-warn" : "qo-btn-tonal"}" data-action="flash-light" data-entity-id="${escapeHtml(lid)}">${icon(active ? "undo" : "bolt")}${
           active ? escapeHtml(t.flashing) : escapeHtml(t.flashLight(this._flashSeconds))
         }</button>`
       );
@@ -2861,24 +2944,32 @@ export class QuickOnboardPanel extends HTMLElement {
     }
 
     const renderEntityRow = ({ ent, idx }) => {
+      const lang = this._lang === "en" ? "en" : "zh";
       const domain = getDomain(ent.origEntityId);
       const st = this._hass?.states?.[ent.origEntityId];
-      const liveText = st
-        ? `${st.state}${st.attributes?.unit_of_measurement ? " " + st.attributes.unit_of_measurement : ""}`
-        : "";
+      const stInfo =
+        st || domain === "button"
+          ? formatEntityState({
+              domain,
+              state: st?.state,
+              attributes: st?.attributes,
+              isIdentify: ent.isIdentify,
+              lang,
+            })
+          : null;
       const effectiveHidden = ent.isIdentify && draft.autoHideIdentify ? true : ent.hidden;
       const idReadonly = draft.entityIdLocked || draft.strategy === "keep" || ent.disabled;
 
       let inlineBtns = "";
       if (domain === "light") {
         const active = this._activeTests.has(ent.origEntityId);
-        inlineBtns = `<button class="qo-btn qo-btn-sm ${active ? "qo-btn-warn" : "qo-btn-tonal"}" data-action="flash-light" data-entity-id="${escapeHtml(ent.origEntityId)}">${icon("bolt")}${
+        inlineBtns = `<button class="qo-btn qo-btn-sm ${active ? "qo-btn-warn" : "qo-btn-tonal"}" data-action="flash-light" data-entity-id="${escapeHtml(ent.origEntityId)}">${icon(active ? "undo" : "bolt")}${
           active ? escapeHtml(t.flashing) : escapeHtml(t.flashLight(this._flashSeconds))
         }</button>`;
       } else if (domain === "cover") {
         inlineBtns = `<button class="qo-btn qo-btn-sm qo-btn-tonal" data-action="jog-cover" data-entity-id="${escapeHtml(ent.origEntityId)}">${icon("cover")}${escapeHtml(t.jogCover)}</button>`;
       } else if (domain === "button") {
-        inlineBtns = `<button class="qo-btn qo-btn-sm" data-action="press-identify" data-entity-id="${escapeHtml(ent.origEntityId)}">${icon("bell")}${escapeHtml(t.identify)}</button>`;
+        inlineBtns = `<button class="qo-btn qo-btn-sm" data-action="press-identify" data-entity-id="${escapeHtml(ent.origEntityId)}">${icon(ent.isIdentify ? "bell" : "buttonPress")}${escapeHtml(ent.isIdentify ? t.identify : t.pressButton)}</button>`;
       } else if (domain === "switch") {
         inlineBtns = `
           <button class="qo-btn qo-btn-sm qo-btn-warn" data-action="test-switch" data-entity-id="${escapeHtml(ent.origEntityId)}" data-name="${escapeHtml(ent.name || draft.nameByUser)}">${icon("warn")}${escapeHtml(t.testSwitch)}</button>
@@ -2889,30 +2980,39 @@ export class QuickOnboardPanel extends HTMLElement {
         <div class="qo-entity-card ${effectiveHidden ? "is-hidden" : ""}">
           <div class="qo-entity-top">
             <div class="qo-entity-title">
-              <span class="qo-domain-pill">${escapeHtml(domain)}</span>
-              ${liveText ? `<span class="qo-state-pill" data-live-state="${escapeHtml(ent.origEntityId)}">${escapeHtml(liveText)}</span>` : ""}
-              ${ent.isIdentify ? `<span class="qo-state-pill">Identify</span>` : ""}
+              <span class="qo-domain-pill ${getDomainTintClass(domain)}">
+                ${icon(getDomainIcon(domain, ent.isIdentify), "qo-ic qo-ic-sm")}
+                <span>${escapeHtml(getDomainLabel(domain, lang))}</span>
+              </span>
+              ${
+                stInfo
+                  ? `<span class="qo-state-pill ${escapeHtml(stInfo.tone)}" data-live-state="${escapeHtml(ent.origEntityId)}" data-is-identify="${ent.isIdentify ? "1" : ""}">
+                      ${stInfo.iconName ? icon(stInfo.iconName, "qo-ic qo-ic-sm") : ""}
+                      <span>${escapeHtml(stInfo.text)}</span>
+                    </span>`
+                  : ""
+              }
             </div>
             <div class="qo-card-quick">${inlineBtns}</div>
           </div>
 
           <div class="qo-entity-grid">
             <div class="qo-field">
-              <label class="qo-label">${escapeHtml(t.entityNameLabel)}</label>
+              <label class="qo-label">${icon("edit", "qo-ic qo-ic-sm")}${escapeHtml(t.entityNameLabel)}</label>
               <input class="qo-input" type="text" data-field="editor-entity-name" data-idx="${idx}"
                 value="${escapeHtml(ent.name)}"
                 placeholder="${escapeHtml(draft.isSinglePrimary && !ent.isIdentify ? t.entityNamePlaceholderSingle : t.entityNamePlaceholderMulti)}"
                 ${ent.disabled ? "disabled" : ""} />
             </div>
             <div class="qo-field">
-              <label class="qo-label">${idReadonly ? icon("lock") : ""}${escapeHtml(t.entityIdLabel)}</label>
+              <label class="qo-label">${icon(idReadonly ? "lock" : "hash", "qo-ic qo-ic-sm")}${escapeHtml(t.entityIdLabel)}</label>
               <input class="qo-input" type="text" data-field="editor-entity-id" data-idx="${idx}"
                 value="${escapeHtml(ent.newEntityId)}" ${idReadonly ? "disabled" : ""} />
             </div>
           </div>
 
           <div class="qo-field">
-            <label class="qo-label">${escapeHtml(t.aliasesLabel)}</label>
+            <label class="qo-label">${icon("message", "qo-ic qo-ic-sm")}${escapeHtml(t.aliasesLabel)}</label>
             <input class="qo-input" type="text" data-field="editor-entity-aliases" data-idx="${idx}"
               value="${escapeHtml(ent.aliasesText)}" placeholder="${escapeHtml(t.aliasesPlaceholder)}"
               ${ent.disabled ? "disabled" : ""} />
@@ -2927,6 +3027,9 @@ export class QuickOnboardPanel extends HTMLElement {
                     checked: ent.assistExpose && !effectiveHidden,
                     disabled: effectiveHidden || ent.disabled,
                     label: escapeHtml(t.assistExpose),
+                    iconOn: "mic",
+                    iconOff: "micOff",
+                    showStateBadge: true,
                   })
                 : ""
             }
@@ -2936,6 +3039,9 @@ export class QuickOnboardPanel extends HTMLElement {
               checked: effectiveHidden,
               disabled: (ent.isIdentify && draft.autoHideIdentify) || ent.disabled,
               label: escapeHtml(t.hiddenToggle),
+              iconOn: "eyeOff",
+              iconOff: "eye",
+              showStateBadge: true,
             })}
           </div>
 
@@ -2951,21 +3057,25 @@ export class QuickOnboardPanel extends HTMLElement {
     const hasNextLight = currentList.some(
       (d) => d.id !== draft.deviceId && this._isDeviceNeedsSetup(d) && this._getDeviceQuickCaps(d.id).lights.length > 0
     );
+    const devCat = getDeviceCategory(caps.ents);
 
     return `
       <div class="qo-backdrop">
         <div class="qo-sheet" role="dialog" aria-modal="true">
           <div class="qo-sheet-header">
-            <div>
-              <h3 class="qo-sheet-title">${escapeHtml(dev.name_by_user || dev.name || dev.id)}</h3>
-              <div class="qo-sheet-sub">
-                ${escapeHtml([dev.manufacturer, dev.model, this._getDeviceIntegrationLabel(dev)].filter(Boolean).join(" · "))}
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+              <span class="qo-cat-badge ${devCat.cssClass}">${icon(devCat.iconName)}</span>
+              <div style="min-width:0;">
+                <h3 class="qo-sheet-title">${escapeHtml(dev.name_by_user || dev.name || dev.id)}</h3>
+                <div class="qo-sheet-sub">
+                  ${escapeHtml([dev.manufacturer, dev.model, this._getDeviceIntegrationLabel(dev)].filter(Boolean).join(" · "))}
+                </div>
               </div>
             </div>
             <div class="qo-card-quick">
               ${headerQuick.join("")}
               <button class="qo-btn qo-btn-ai qo-btn-sm" data-action="ai-suggest-single">${icon("sparkles")}${escapeHtml(t.aiSuggestBtn)}</button>
-              <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-editor" aria-label="Close">${icon("close")}</button>
+              <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-editor" aria-label="${escapeHtml(t.ariaClose)}">${icon("close")}</button>
             </div>
           </div>
 
@@ -2984,7 +3094,7 @@ export class QuickOnboardPanel extends HTMLElement {
 
             <div class="qo-section">
               <div class="qo-section-head">
-                <span class="qo-section-title">${escapeHtml(t.editorRoom)}</span>
+                <span class="qo-section-title">${icon("room", "qo-ic qo-ic-sm")}${escapeHtml(t.editorRoom)}</span>
                 <button type="button" class="qo-btn qo-btn-ghost qo-btn-sm" data-action="open-area-modal">${icon("plus")}${escapeHtml(t.newArea)}</button>
               </div>
               <div class="qo-area-grid">
@@ -3002,17 +3112,17 @@ export class QuickOnboardPanel extends HTMLElement {
 
             <div class="qo-section">
               <div class="qo-section-head">
-                <span class="qo-section-title">${escapeHtml(t.editorDevice)}</span>
+                <span class="qo-section-title">${icon("catDevice", "qo-ic qo-ic-sm")}${escapeHtml(t.editorDevice)}</span>
                 <button type="button" class="qo-btn qo-btn-ghost qo-btn-sm" data-action="open-label-modal">${icon("plus")}${escapeHtml(t.newLabel)}</button>
               </div>
               <div class="qo-field">
-                <label class="qo-label">${escapeHtml(t.deviceNameLabel)}</label>
+                <label class="qo-label">${icon("edit", "qo-ic qo-ic-sm")}${escapeHtml(t.deviceNameLabel)}</label>
                 <div class="qo-field-row">
                   <input class="qo-input" type="text" data-field="editor-device-name"
                     value="${escapeHtml(draft.nameByUser)}" placeholder="${escapeHtml(t.deviceNamePlaceholder)}" />
                   ${
                     draft.areaId
-                      ? `<button type="button" class="qo-btn qo-btn-sm" data-action="editor-prepend-area">${escapeHtml(t.prependAreaBtn)}</button>`
+                      ? `<button type="button" class="qo-btn qo-btn-sm" data-action="editor-prepend-area">${icon("room", "qo-ic qo-ic-sm")}${escapeHtml(t.prependAreaBtn)}</button>`
                       : ""
                   }
                 </div>
@@ -3024,7 +3134,7 @@ export class QuickOnboardPanel extends HTMLElement {
                     ${
                       this._labels.length > 0
                         ? `<div class="qo-field">
-                            <label class="qo-label">${escapeHtml(t.editorQuickLabelsLabel)}</label>
+                            <label class="qo-label">${icon("tag", "qo-ic qo-ic-sm")}${escapeHtml(t.editorQuickLabelsLabel)}</label>
                             <div class="qo-tags-row">${this._renderLabelChips(primaryItem.ent.labels, "editor-toggle-entity-label", `data-idx="${primaryItem.idx}"`)}</div>
                           </div>`
                         : ""
@@ -3038,6 +3148,9 @@ export class QuickOnboardPanel extends HTMLElement {
                               checked: primaryItem.ent.assistExpose && !primaryItem.ent.hidden,
                               disabled: primaryItem.ent.hidden || primaryItem.ent.disabled,
                               label: escapeHtml(t.editorQuickAssistLabel),
+                              iconOn: "mic",
+                              iconOff: "micOff",
+                              showStateBadge: true,
                             })
                           : ""
                       }
@@ -3053,13 +3166,16 @@ export class QuickOnboardPanel extends HTMLElement {
                             field: "editor-auto-hide-identify",
                             checked: draft.autoHideIdentify,
                             label: escapeHtml(t.autoHideIdentify),
+                            iconOn: "eyeOff",
+                            iconOff: "bell",
+                            showStateBadge: true,
                           })
                         : ""
                     }
                   `
                   : this._labels.length > 0
                   ? `<div class="qo-field">
-                      <label class="qo-label">${escapeHtml(t.deviceLabelsLabel)}</label>
+                      <label class="qo-label">${icon("tag", "qo-ic qo-ic-sm")}${escapeHtml(t.deviceLabelsLabel)}</label>
                       <div class="qo-tags-row">${this._renderLabelChips(draft.deviceLabels, "editor-toggle-device-label")}</div>
                     </div>`
                   : ""
@@ -3067,7 +3183,7 @@ export class QuickOnboardPanel extends HTMLElement {
             </div>
 
             <button type="button" class="qo-btn qo-accordion-btn" data-action="editor-toggle-advanced">
-              <span>${escapeHtml(draft.advancedOpen ? t.collapseAdvanced : t.expandAdvanced)}</span>
+              <span style="display:inline-flex;align-items:center;gap:6px;">${icon("sliders", "qo-ic qo-ic-sm")}${escapeHtml(draft.advancedOpen ? t.collapseAdvanced : t.expandAdvanced)}</span>
               ${icon(draft.advancedOpen ? "chevronUp" : "chevronDown")}
             </button>
 
@@ -3075,11 +3191,11 @@ export class QuickOnboardPanel extends HTMLElement {
               draft.advancedOpen
                 ? `<div class="qo-section">
                     <div class="qo-section-head">
-                      <span class="qo-section-title">${escapeHtml(t.editorEntities)}</span>
+                      <span class="qo-section-title">${icon("sliders", "qo-ic qo-ic-sm")}${escapeHtml(t.editorEntities)}</span>
                       <div class="qo-segmented">
-                        <button type="button" class="qo-seg-btn ${draft.strategy === "smart" ? "active" : ""}" data-action="editor-set-strategy" data-strategy="smart">${escapeHtml(t.strategySmart)}</button>
-                        <button type="button" class="qo-seg-btn ${draft.strategy === "keep" ? "active" : ""}" data-action="editor-set-strategy" data-strategy="keep">${escapeHtml(t.strategyKeep)}</button>
-                        <button type="button" class="qo-seg-btn ${draft.strategy === "manual" ? "active" : ""}" data-action="editor-set-strategy" data-strategy="manual">${escapeHtml(t.strategyManual)}</button>
+                        <button type="button" class="qo-seg-btn ${draft.strategy === "smart" ? "active" : ""}" data-action="editor-set-strategy" data-strategy="smart">${icon("sparkles", "qo-ic qo-ic-sm")}${escapeHtml(t.strategySmart)}</button>
+                        <button type="button" class="qo-seg-btn ${draft.strategy === "keep" ? "active" : ""}" data-action="editor-set-strategy" data-strategy="keep">${icon("lock", "qo-ic qo-ic-sm")}${escapeHtml(t.strategyKeep)}</button>
+                        <button type="button" class="qo-seg-btn ${draft.strategy === "manual" ? "active" : ""}" data-action="editor-set-strategy" data-strategy="manual">${icon("edit", "qo-ic qo-ic-sm")}${escapeHtml(t.strategyManual)}</button>
                       </div>
                     </div>
 
@@ -3100,6 +3216,9 @@ export class QuickOnboardPanel extends HTMLElement {
                             field: "editor-auto-hide-identify",
                             checked: draft.autoHideIdentify,
                             label: escapeHtml(t.autoHideIdentify),
+                            iconOn: "eyeOff",
+                            iconOff: "bell",
+                            showStateBadge: true,
                           })
                         : ""
                     }
@@ -3110,6 +3229,7 @@ export class QuickOnboardPanel extends HTMLElement {
                       disabledEntities.length > 0
                         ? `<div>
                             <button type="button" class="qo-btn qo-btn-ghost qo-btn-sm" data-action="toggle-disabled-entities">
+                              ${icon(this._showDisabledEntities ? "eyeOff" : "eye", "qo-ic qo-ic-sm")}
                               ${escapeHtml(this._showDisabledEntities ? t.hideDisabled : t.showDisabled(disabledEntities.length))}
                             </button>
                           </div>
@@ -3127,10 +3247,10 @@ export class QuickOnboardPanel extends HTMLElement {
             </button>
             <div class="qo-footer-right">
               <button type="button" class="qo-btn" data-action="save-close" ${this._saving ? "disabled" : ""}>
-                ${escapeHtml(this._saving ? t.saving : t.save)}
+                ${icon("check")}${escapeHtml(this._saving ? t.saving : t.save)}
               </button>
               <button type="button" class="qo-btn qo-btn-primary" data-action="save-next" ${this._saving ? "disabled" : ""}>
-                ${escapeHtml(t.saveNext)}
+                ${icon("arrowRight")}${escapeHtml(t.saveNext)}
               </button>
               ${
                 hasNextLight
@@ -3156,12 +3276,12 @@ export class QuickOnboardPanel extends HTMLElement {
       <div class="qo-backdrop">
         <div class="qo-sheet qo-sheet-md" role="dialog" aria-modal="true">
           <div class="qo-sheet-header">
-            <h3 class="qo-sheet-title">${icon("sparkles")} ${escapeHtml(t.aiModalTitle)}</h3>
-            <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-ai-modal">${icon("close")}</button>
+            <h3 class="qo-sheet-title">${icon("sparkles")}${escapeHtml(t.aiModalTitle)}</h3>
+            <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-ai-modal" aria-label="${escapeHtml(t.ariaClose)}">${icon("close")}</button>
           </div>
           <div class="qo-sheet-body">
             <div class="qo-field">
-              <label class="qo-label">${escapeHtml(t.aiAgentLabel)}</label>
+              <label class="qo-label">${icon("sparkles", "qo-ic qo-ic-sm")}${escapeHtml(t.aiAgentLabel)}</label>
               <div class="qo-field-row">
                 <select class="qo-select" style="max-width:none;flex:1" data-field="ai-agent-select">
                   ${m.agents
@@ -3196,17 +3316,7 @@ export class QuickOnboardPanel extends HTMLElement {
                           </div>
                           ${d.suggestion.reason ? `<span class="qo-hint">${escapeHtml(d.suggestion.reason)}</span>` : ""}
                         </div>
-                        ${d.changes
-                          .map(
-                            (ch) => `
-                            <div class="qo-diff-row">
-                              <span class="qo-diff-key">${escapeHtml(ch.field)}</span>
-                              <span class="qo-diff-old">${escapeHtml(ch.oldVal)}</span>
-                              <span class="qo-diff-arrow">→</span>
-                              <span class="qo-diff-new">${escapeHtml(ch.newVal)}</span>
-                            </div>`
-                          )
-                          .join("")}
+                        ${d.changes.map((ch) => this._renderDiffRowHtml(ch)).join("")}
                       </div>`
                     )
                     .join("")
@@ -3215,7 +3325,7 @@ export class QuickOnboardPanel extends HTMLElement {
           <div class="qo-sheet-footer">
             <button class="qo-btn qo-btn-ghost" data-action="close-ai-modal">${escapeHtml(t.cancel)}</button>
             <button class="qo-btn qo-btn-primary" data-action="ai-apply" ${selectedCount === 0 ? "disabled" : ""}>
-              ${escapeHtml(t.aiApplySelected(selectedCount))}
+              ${icon("check")}${escapeHtml(t.aiApplySelected(selectedCount))}
             </button>
           </div>
         </div>
@@ -3225,6 +3335,8 @@ export class QuickOnboardPanel extends HTMLElement {
   _renderAuditModalHtml() {
     if (!this._auditModal) return "";
     const t = this._t;
+    const lang = this._lang === "en" ? "en" : "zh";
+    const sevTable = SEVERITY_META[lang];
     const res = this._auditResult;
     const ruleMeta = {
       risky_assist: { title: t.auditRuleAssist, desc: t.auditRuleAssistDesc },
@@ -3240,10 +3352,10 @@ export class QuickOnboardPanel extends HTMLElement {
         <div class="qo-sheet qo-sheet-md" role="dialog" aria-modal="true">
           <div class="qo-sheet-header">
             <div>
-              <h3 class="qo-sheet-title">${icon("health")} ${escapeHtml(t.auditTitle)}</h3>
+              <h3 class="qo-sheet-title">${icon("health")}${escapeHtml(t.auditTitle)}</h3>
               <div class="qo-sheet-sub">${escapeHtml(res.totalCount > 0 ? t.auditSummary(res.totalCount) : t.auditClean)}</div>
             </div>
-            <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-audit">${icon("close")}</button>
+            <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-audit" aria-label="${escapeHtml(t.ariaClose)}">${icon("close")}</button>
           </div>
           <div class="qo-sheet-body">
             ${
@@ -3252,19 +3364,20 @@ export class QuickOnboardPanel extends HTMLElement {
                 : res.categories
                     .map((cat) => {
                       const meta = ruleMeta[cat.id] || { title: cat.id, desc: "" };
+                      const sev = sevTable[cat.severity] || { label: cat.severity, iconName: "info" };
                       return `
                         <div class="qo-audit-card">
                           <div class="qo-audit-head">
                             <div>
                               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                                <span class="qo-sev-pill ${cat.severity}">${cat.severity}</span>
+                                <span class="qo-sev-pill ${cat.severity}">${icon(sev.iconName, "qo-ic qo-ic-sm")}<span>${escapeHtml(sev.label)}</span></span>
                                 <strong>${escapeHtml(meta.title)} (${cat.items.length})</strong>
                               </div>
                               <div class="qo-hint" style="margin-top:4px;">${escapeHtml(meta.desc)}</div>
                             </div>
                             ${
                               cat.autoFixable
-                                ? `<button type="button" class="qo-btn qo-btn-primary qo-btn-sm" data-action="audit-fix" data-cat-id="${escapeHtml(cat.id)}">${escapeHtml(t.auditFixBtn(cat.items.length))}</button>`
+                                ? `<button type="button" class="qo-btn qo-btn-primary qo-btn-sm" data-action="audit-fix" data-cat-id="${escapeHtml(cat.id)}">${icon("wrench")}${escapeHtml(t.auditFixBtn(cat.items.length))}</button>`
                                 : ""
                             }
                           </div>
@@ -3285,7 +3398,7 @@ export class QuickOnboardPanel extends HTMLElement {
             }
           </div>
           <div class="qo-sheet-footer">
-            <button class="qo-btn qo-btn-ghost" data-action="close-audit">${escapeHtml(t.cancel)}</button>
+            <button class="qo-btn qo-btn-ghost" data-action="close-audit">${escapeHtml(t.close)}</button>
           </div>
         </div>
       </div>`;
@@ -3299,14 +3412,14 @@ export class QuickOnboardPanel extends HTMLElement {
       <div class="qo-backdrop">
         <div class="qo-sheet qo-sheet-md" role="dialog" aria-modal="true">
           <div class="qo-sheet-header">
-            <h3 class="qo-sheet-title">${escapeHtml(t.manageTitle)}</h3>
-            <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-manage">${icon("close")}</button>
+            <h3 class="qo-sheet-title">${icon("room")}${escapeHtml(t.manageTitle)}</h3>
+            <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-manage" aria-label="${escapeHtml(t.ariaClose)}">${icon("close")}</button>
           </div>
           <div class="qo-sheet-body">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
               <div class="qo-tabs">
-                <button class="qo-tab ${tab === "areas" ? "active" : ""}" data-action="set-manage-tab" data-tab="areas">${escapeHtml(t.manageAreasTab)} (${this._areas.length})</button>
-                <button class="qo-tab ${tab === "labels" ? "active" : ""}" data-action="set-manage-tab" data-tab="labels">${escapeHtml(t.manageLabelsTab)} (${this._labels.length})</button>
+                <button class="qo-tab ${tab === "areas" ? "active" : ""}" data-action="set-manage-tab" data-tab="areas">${icon("room", "qo-ic qo-ic-sm")}${escapeHtml(t.manageAreasTab)} (${this._areas.length})</button>
+                <button class="qo-tab ${tab === "labels" ? "active" : ""}" data-action="set-manage-tab" data-tab="labels">${icon("tag", "qo-ic qo-ic-sm")}${escapeHtml(t.manageLabelsTab)} (${this._labels.length})</button>
               </div>
               <button class="qo-btn qo-btn-primary qo-btn-sm" data-action="${tab === "areas" ? "open-area-modal" : "open-label-modal"}">
                 ${icon("plus")}${escapeHtml(tab === "areas" ? t.newArea : t.newLabel)}
@@ -3321,13 +3434,16 @@ export class QuickOnboardPanel extends HTMLElement {
                       const cnt = this._devices.filter((d) => d.area_id === a.area_id).length;
                       return `
                         <div class="qo-manage-row">
-                          <div>
-                            <strong>${escapeHtml(a.name)}</strong>
-                            <div class="qo-manage-meta">${escapeHtml([fl?.name, `${cnt} devices`, (a.aliases || []).join(", ")].filter(Boolean).join(" · "))}</div>
+                          <div style="display:flex;align-items:center;gap:10px;">
+                            <span style="color:var(--qo-primary);display:inline-flex;">${icon("room")}</span>
+                            <div>
+                              <strong>${escapeHtml(a.name)}</strong>
+                              <div class="qo-manage-meta">${escapeHtml([fl?.name, t.manageDeviceCount(cnt), (a.aliases || []).join("、")].filter(Boolean).join(" · "))}</div>
+                            </div>
                           </div>
                           <div class="qo-card-quick">
-                            <button class="qo-btn qo-btn-sm" data-action="edit-area" data-area-id="${escapeHtml(a.area_id)}">${icon("edit")}</button>
-                            <button class="qo-btn qo-btn-sm qo-btn-danger-soft" data-action="delete-area" data-area-id="${escapeHtml(a.area_id)}">${icon("trash")}</button>
+                            <button class="qo-btn qo-btn-sm" data-action="edit-area" data-area-id="${escapeHtml(a.area_id)}" title="${escapeHtml(t.editAreaTitle)}">${icon("edit")}</button>
+                            <button class="qo-btn qo-btn-sm qo-btn-danger-soft" data-action="delete-area" data-area-id="${escapeHtml(a.area_id)}" title="${escapeHtml(t.deleteBtn)}">${icon("trash")}</button>
                           </div>
                         </div>`;
                     })
@@ -3345,8 +3461,8 @@ export class QuickOnboardPanel extends HTMLElement {
                             </div>
                           </div>
                           <div class="qo-card-quick">
-                            <button class="qo-btn qo-btn-sm" data-action="edit-label" data-label-id="${escapeHtml(l.label_id)}">${icon("edit")}</button>
-                            <button class="qo-btn qo-btn-sm qo-btn-danger-soft" data-action="delete-label" data-label-id="${escapeHtml(l.label_id)}">${icon("trash")}</button>
+                            <button class="qo-btn qo-btn-sm" data-action="edit-label" data-label-id="${escapeHtml(l.label_id)}" title="${escapeHtml(t.editLabelTitle)}">${icon("edit")}</button>
+                            <button class="qo-btn qo-btn-sm qo-btn-danger-soft" data-action="delete-label" data-label-id="${escapeHtml(l.label_id)}" title="${escapeHtml(t.deleteBtn)}">${icon("trash")}</button>
                           </div>
                         </div>`;
                     })
@@ -3354,7 +3470,7 @@ export class QuickOnboardPanel extends HTMLElement {
             }
           </div>
           <div class="qo-sheet-footer">
-            <button class="qo-btn qo-btn-ghost" data-action="close-manage">${escapeHtml(t.cancel)}</button>
+            <button class="qo-btn qo-btn-ghost" data-action="close-manage">${escapeHtml(t.close)}</button>
           </div>
         </div>
       </div>`;
@@ -3371,8 +3487,8 @@ export class QuickOnboardPanel extends HTMLElement {
         <div class="qo-backdrop">
           <div class="qo-sheet qo-sheet-sm" role="dialog" aria-modal="true">
             <div class="qo-sheet-header">
-              <h3 class="qo-sheet-title">${escapeHtml(t.batchModalAreaTitle(n))}</h3>
-              <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-batch-modal">${icon("close")}</button>
+              <h3 class="qo-sheet-title">${icon("room")}${escapeHtml(t.batchModalAreaTitle(n))}</h3>
+              <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-batch-modal" aria-label="${escapeHtml(t.ariaClose)}">${icon("close")}</button>
             </div>
             <div class="qo-sheet-body">
               <div class="qo-area-grid">
@@ -3387,7 +3503,7 @@ export class QuickOnboardPanel extends HTMLElement {
             </div>
             <div class="qo-sheet-footer">
               <button class="qo-btn qo-btn-ghost" data-action="close-batch-modal">${escapeHtml(t.cancel)}</button>
-              <button class="qo-btn qo-btn-primary" data-action="batch-submit-area">${escapeHtml(t.batchApplyBtn)}</button>
+              <button class="qo-btn qo-btn-primary" data-action="batch-submit-area">${icon("check")}${escapeHtml(t.batchApplyBtn)}</button>
             </div>
           </div>
         </div>`;
@@ -3397,19 +3513,19 @@ export class QuickOnboardPanel extends HTMLElement {
       <div class="qo-backdrop">
         <div class="qo-sheet qo-sheet-sm" role="dialog" aria-modal="true">
           <div class="qo-sheet-header">
-            <h3 class="qo-sheet-title">${escapeHtml(t.batchModalLabelTitle(n))}</h3>
-            <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-batch-modal">${icon("close")}</button>
+            <h3 class="qo-sheet-title">${icon("tag")}${escapeHtml(t.batchModalLabelTitle(n))}</h3>
+            <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-batch-modal" aria-label="${escapeHtml(t.ariaClose)}">${icon("close")}</button>
           </div>
           <div class="qo-sheet-body">
             <div class="qo-tabs">
-              <button class="qo-tab ${m.mode === "add" ? "active" : ""}" data-action="batch-set-label-mode" data-mode="add">${escapeHtml(t.batchLabelModeAdd)}</button>
-              <button class="qo-tab ${m.mode === "remove" ? "active" : ""}" data-action="batch-set-label-mode" data-mode="remove">${escapeHtml(t.batchLabelModeRemove)}</button>
+              <button class="qo-tab ${m.mode === "add" ? "active" : ""}" data-action="batch-set-label-mode" data-mode="add">${icon("plus", "qo-ic qo-ic-sm")}${escapeHtml(t.batchLabelModeAdd)}</button>
+              <button class="qo-tab ${m.mode === "remove" ? "active" : ""}" data-action="batch-set-label-mode" data-mode="remove">${icon("trash", "qo-ic qo-ic-sm")}${escapeHtml(t.batchLabelModeRemove)}</button>
             </div>
             <div class="qo-tags-row">${this._renderLabelChips(m.labels, "batch-toggle-label")}</div>
           </div>
           <div class="qo-sheet-footer">
             <button class="qo-btn qo-btn-ghost" data-action="close-batch-modal">${escapeHtml(t.cancel)}</button>
-            <button class="qo-btn qo-btn-primary" data-action="batch-submit-label" ${m.labels.size === 0 ? "disabled" : ""}>${escapeHtml(t.batchApplyBtn)}</button>
+            <button class="qo-btn qo-btn-primary" data-action="batch-submit-label" ${m.labels.size === 0 ? "disabled" : ""}>${icon("check")}${escapeHtml(t.batchApplyBtn)}</button>
           </div>
         </div>
       </div>`;
@@ -3423,18 +3539,18 @@ export class QuickOnboardPanel extends HTMLElement {
       <div class="qo-backdrop">
         <div class="qo-sheet qo-sheet-sm" role="dialog" aria-modal="true">
           <div class="qo-sheet-header">
-            <h3 class="qo-sheet-title">${escapeHtml(isEdit ? t.editAreaTitle : t.createAreaTitle)}</h3>
-            <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-area-modal">${icon("close")}</button>
+            <h3 class="qo-sheet-title">${icon("room")}${escapeHtml(isEdit ? t.editAreaTitle : t.createAreaTitle)}</h3>
+            <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-area-modal" aria-label="${escapeHtml(t.ariaClose)}">${icon("close")}</button>
           </div>
           <div class="qo-sheet-body">
             <div class="qo-field">
-              <label class="qo-label">${escapeHtml(t.areaNameLabel)}</label>
+              <label class="qo-label">${icon("edit", "qo-ic qo-ic-sm")}${escapeHtml(t.areaNameLabel)}</label>
               <input class="qo-input" type="text" data-field="area-name" value="${escapeHtml(this._areaModal.name)}" placeholder="${escapeHtml(t.areaNamePlaceholder)}" />
             </div>
             ${
               this._floors.length > 0
                 ? `<div class="qo-field">
-                    <label class="qo-label">${escapeHtml(t.floorLabel)}</label>
+                    <label class="qo-label">${icon("floor", "qo-ic qo-ic-sm")}${escapeHtml(t.floorLabel)}</label>
                     <select class="qo-select" style="max-width:none;" data-field="area-floor">
                       <option value="">${escapeHtml(t.noFloor)}</option>
                       ${this._floors
@@ -3449,16 +3565,16 @@ export class QuickOnboardPanel extends HTMLElement {
             }
             <div class="qo-field">
               <label class="qo-label">${escapeHtml(t.areaIconLabel)}</label>
-              <input class="qo-input" type="text" data-field="area-icon" value="${escapeHtml(this._areaModal.icon)}" placeholder="mdi:sofa" />
+              <input class="qo-input" type="text" data-field="area-icon" value="${escapeHtml(this._areaModal.icon)}" placeholder="${escapeHtml(t.areaIconPlaceholder)}" />
             </div>
             <div class="qo-field">
-              <label class="qo-label">${escapeHtml(t.areaAliasesLabel)}</label>
-              <input class="qo-input" type="text" data-field="area-aliases" value="${escapeHtml(this._areaModal.aliases)}" placeholder="Study, Office" />
+              <label class="qo-label">${icon("message", "qo-ic qo-ic-sm")}${escapeHtml(t.areaAliasesLabel)}</label>
+              <input class="qo-input" type="text" data-field="area-aliases" value="${escapeHtml(this._areaModal.aliases)}" placeholder="${escapeHtml(t.areaAliasesPlaceholder)}" />
             </div>
             ${
               this._labels.length > 0
                 ? `<div class="qo-field">
-                    <label class="qo-label">${escapeHtml(t.areaLabelsLabel)}</label>
+                    <label class="qo-label">${icon("tag", "qo-ic qo-ic-sm")}${escapeHtml(t.areaLabelsLabel)}</label>
                     <div class="qo-tags-row">${this._renderLabelChips(this._areaModal.labels, "toggle-area-modal-label")}</div>
                   </div>`
                 : ""
@@ -3466,7 +3582,7 @@ export class QuickOnboardPanel extends HTMLElement {
           </div>
           <div class="qo-sheet-footer">
             <button class="qo-btn qo-btn-ghost" data-action="close-area-modal">${escapeHtml(t.cancel)}</button>
-            <button class="qo-btn qo-btn-primary" data-action="submit-area">${escapeHtml(isEdit ? t.updateBtn : t.createBtn)}</button>
+            <button class="qo-btn qo-btn-primary" data-action="submit-area">${icon("check")}${escapeHtml(isEdit ? t.updateBtn : t.createBtn)}</button>
           </div>
         </div>
       </div>`;
@@ -3475,17 +3591,19 @@ export class QuickOnboardPanel extends HTMLElement {
   _renderLabelModalHtml() {
     if (!this._labelModal) return "";
     const t = this._t;
+    const lang = this._lang === "en" ? "en" : "zh";
+    const colorNames = COLOR_NAMES[lang];
     const isEdit = Boolean(this._labelModal.editLabelId);
     return `
       <div class="qo-backdrop">
         <div class="qo-sheet qo-sheet-sm" role="dialog" aria-modal="true">
           <div class="qo-sheet-header">
-            <h3 class="qo-sheet-title">${escapeHtml(isEdit ? t.editLabelTitle : t.createLabelTitle)}</h3>
-            <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-label-modal">${icon("close")}</button>
+            <h3 class="qo-sheet-title">${icon("tag")}${escapeHtml(isEdit ? t.editLabelTitle : t.createLabelTitle)}</h3>
+            <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-label-modal" aria-label="${escapeHtml(t.ariaClose)}">${icon("close")}</button>
           </div>
           <div class="qo-sheet-body">
             <div class="qo-field">
-              <label class="qo-label">${escapeHtml(t.labelNameLabel)}</label>
+              <label class="qo-label">${icon("edit", "qo-ic qo-ic-sm")}${escapeHtml(t.labelNameLabel)}</label>
               <input class="qo-input" type="text" data-field="label-name" value="${escapeHtml(this._labelModal.name)}" placeholder="${escapeHtml(t.labelNamePlaceholder)}" />
             </div>
             <div class="qo-field">
@@ -3493,22 +3611,22 @@ export class QuickOnboardPanel extends HTMLElement {
               <div class="qo-color-swatches">
                 ${LABEL_COLOR_CHOICES.map((c) => {
                   const hex = resolveColor(c);
-                  return `<button type="button" class="qo-swatch ${this._labelModal.color === c ? "selected" : ""}" style="background:${hex}" data-action="pick-label-color" data-color="${escapeHtml(c)}" title="${escapeHtml(c)}"></button>`;
+                  return `<button type="button" class="qo-swatch ${this._labelModal.color === c ? "selected" : ""}" style="background:${hex}" data-action="pick-label-color" data-color="${escapeHtml(c)}" title="${escapeHtml(colorNames[c] || c)}"></button>`;
                 }).join("")}
               </div>
             </div>
             <div class="qo-field">
               <label class="qo-label">${escapeHtml(t.labelIconLabel)}</label>
-              <input class="qo-input" type="text" data-field="label-icon" value="${escapeHtml(this._labelModal.icon)}" placeholder="mdi:tag" />
+              <input class="qo-input" type="text" data-field="label-icon" value="${escapeHtml(this._labelModal.icon)}" placeholder="${escapeHtml(t.labelIconPlaceholder)}" />
             </div>
             <div class="qo-field">
               <label class="qo-label">${escapeHtml(t.labelDescLabel)}</label>
-              <input class="qo-input" type="text" data-field="label-desc" value="${escapeHtml(this._labelModal.description)}" />
+              <input class="qo-input" type="text" data-field="label-desc" value="${escapeHtml(this._labelModal.description)}" placeholder="${escapeHtml(t.labelDescPlaceholder)}" />
             </div>
           </div>
           <div class="qo-sheet-footer">
             <button class="qo-btn qo-btn-ghost" data-action="close-label-modal">${escapeHtml(t.cancel)}</button>
-            <button class="qo-btn qo-btn-primary" data-action="submit-label">${escapeHtml(isEdit ? t.updateBtn : t.createBtn)}</button>
+            <button class="qo-btn qo-btn-primary" data-action="submit-label">${icon("check")}${escapeHtml(isEdit ? t.updateBtn : t.createBtn)}</button>
           </div>
         </div>
       </div>`;
@@ -3525,8 +3643,8 @@ export class QuickOnboardPanel extends HTMLElement {
       <div class="qo-backdrop">
         <div class="qo-sheet" role="dialog" aria-modal="true">
           <div class="qo-sheet-header">
-            <h3 class="qo-sheet-title">${escapeHtml(t.exportTitle)}</h3>
-            <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-yaml">${icon("close")}</button>
+            <h3 class="qo-sheet-title">${icon("fileCode")}${escapeHtml(t.exportTitle)}</h3>
+            <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-yaml" aria-label="${escapeHtml(t.ariaClose)}">${icon("close")}</button>
           </div>
           <div class="qo-sheet-body">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
@@ -3543,7 +3661,7 @@ export class QuickOnboardPanel extends HTMLElement {
                   : `<div class="qo-card-quick">
                       <input type="file" accept=".yaml,.yml,.txt" style="display:none;" data-field="yaml-file-input" />
                       <button class="qo-btn qo-btn-sm" data-action="trigger-yaml-upload">${icon("upload")}${escapeHtml(t.importUploadBtn)}</button>
-                      <button class="qo-btn qo-btn-primary qo-btn-sm" data-action="parse-yaml-import">${escapeHtml(t.importParseBtn)}</button>
+                      <button class="qo-btn qo-btn-primary qo-btn-sm" data-action="parse-yaml-import">${icon("search")}${escapeHtml(t.importParseBtn)}</button>
                     </div>`
               }
             </div>
@@ -3570,25 +3688,15 @@ export class QuickOnboardPanel extends HTMLElement {
                                         <button type="button" class="qo-check-btn ${item.checked ? "checked" : ""}" data-action="yaml-toggle-diff" data-idx="${idx}">${icon("check")}</button>
                                         <strong>${escapeHtml(item.currentName)}</strong>
                                       </div>
-                                      <span class="qo-hint">${item.changes.length} change(s)</span>
+                                      <span class="qo-hint">${escapeHtml(t.importDiffCount(item.changes.length))}</span>
                                     </div>
-                                    ${item.changes
-                                      .map(
-                                        (ch) => `
-                                        <div class="qo-diff-row">
-                                          <span class="qo-diff-key">${escapeHtml(ch.field)}</span>
-                                          <span class="qo-diff-old">${escapeHtml(ch.oldVal)}</span>
-                                          <span class="qo-diff-arrow">→</span>
-                                          <span class="qo-diff-new">${escapeHtml(ch.newVal)}</span>
-                                        </div>`
-                                      )
-                                      .join("")}
+                                    ${item.changes.map((ch) => this._renderDiffRowHtml(ch)).join("")}
                                     ${
                                       item.hasEntityIdRename
                                         ? `<div class="qo-diff-warn">
                                             <span>${escapeHtml(t.importEntityIdWarn)}</span>
                                             <button type="button" class="qo-btn qo-btn-sm ${item.allowEntityIdRename ? "qo-btn-warn" : ""}" data-action="yaml-toggle-rename" data-idx="${idx}">
-                                              ${item.allowEntityIdRename ? icon("unlock") : icon("lock")} entity_id
+                                              ${item.allowEntityIdRename ? icon("unlock") : icon("lock")}${escapeHtml(item.allowEntityIdRename ? t.importAllowEntityId : t.importLockEntityId)}
                                             </button>
                                           </div>`
                                         : ""
@@ -3610,7 +3718,7 @@ export class QuickOnboardPanel extends HTMLElement {
                 tab === "export"
                   ? `<button class="qo-btn" data-action="copy-yaml">${icon("copy")}${escapeHtml(t.copyYaml)}</button>
                      <button class="qo-btn qo-btn-primary" data-action="download-yaml">${icon("download")}${escapeHtml(t.downloadYaml)}</button>`
-                  : `<button class="qo-btn qo-btn-primary" data-action="apply-yaml-import" ${selectedDiffCount === 0 ? "disabled" : ""}>${escapeHtml(t.importApplyBtn(selectedDiffCount))}</button>`
+                  : `<button class="qo-btn qo-btn-primary" data-action="apply-yaml-import" ${selectedDiffCount === 0 ? "disabled" : ""}>${icon("check")}${escapeHtml(t.importApplyBtn(selectedDiffCount))}</button>`
               }
             </div>
           </div>
@@ -3625,14 +3733,14 @@ export class QuickOnboardPanel extends HTMLElement {
       <div class="qo-backdrop">
         <div class="qo-sheet qo-sheet-sm" role="dialog" aria-modal="true">
           <div class="qo-sheet-header">
-            <h3 class="qo-sheet-title">${escapeHtml(c.title)}</h3>
+            <h3 class="qo-sheet-title">${icon(c.danger ? "warn" : "info")}${escapeHtml(c.title)}</h3>
           </div>
           <div class="qo-sheet-body" style="white-space:pre-line;font-size:14px;line-height:1.6;">
             ${escapeHtml(c.body)}
           </div>
           <div class="qo-sheet-footer">
             <button class="qo-btn qo-btn-ghost" data-action="confirm-cancel">${escapeHtml(this._t.cancel)}</button>
-            <button class="qo-btn ${c.danger ? "qo-btn-danger" : "qo-btn-primary"}" data-action="confirm-ok">${escapeHtml(c.okLabel)}</button>
+            <button class="qo-btn ${c.danger ? "qo-btn-danger" : "qo-btn-primary"}" data-action="confirm-ok">${icon("check")}${escapeHtml(c.okLabel)}</button>
           </div>
         </div>
       </div>`;
@@ -3651,12 +3759,12 @@ export class QuickOnboardPanel extends HTMLElement {
           ${
             this._exposeApiSupported
               ? `<button class="qo-btn qo-btn-sm" data-action="batch-assist-on">${icon("mic")}${escapeHtml(t.batchAssistOnBtn)}</button>
-                 <button class="qo-btn qo-btn-sm" data-action="batch-assist-off">${icon("eyeOff")}${escapeHtml(t.batchAssistOffBtn)}</button>`
+                 <button class="qo-btn qo-btn-sm" data-action="batch-assist-off">${icon("micOff")}${escapeHtml(t.batchAssistOffBtn)}</button>`
               : ""
           }
-          <button class="qo-btn qo-btn-sm" data-action="batch-hide-identify">${icon("bell")}${escapeHtml(t.batchHideIdentifyBtn)}</button>
+          <button class="qo-btn qo-btn-sm" data-action="batch-hide-identify">${icon("eyeOff")}${escapeHtml(t.batchHideIdentifyBtn)}</button>
           <button class="qo-btn qo-btn-sm qo-btn-ai" data-action="batch-ai-polish">${icon("sparkles")}${escapeHtml(t.batchAiPolishBtn)}</button>
-          <button class="qo-btn qo-btn-sm qo-btn-ghost" data-action="clear-selection">${escapeHtml(t.batchClear)}</button>
+          <button class="qo-btn qo-btn-sm qo-btn-ghost" data-action="clear-selection">${icon("close")}${escapeHtml(t.batchClear)}</button>
         </div>
       </div>`;
   }
@@ -3703,7 +3811,7 @@ export class QuickOnboardPanel extends HTMLElement {
         <header class="qo-header">
           <div class="qo-header-inner">
             <div class="qo-header-left">
-              ${this._narrow ? `<button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="toggle-menu" aria-label="Menu">${icon("menu")}</button>` : ""}
+              ${this._narrow ? `<button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="toggle-menu" aria-label="${escapeHtml(t.ariaMenu)}">${icon("menu")}</button>` : ""}
               <span class="qo-brand-icon">${icon("bolt")}</span>
               <h1 class="qo-title">${escapeHtml(panelTitle)}</h1>
             </div>
@@ -3736,13 +3844,13 @@ export class QuickOnboardPanel extends HTMLElement {
                 ${icon("room")}${this._narrow ? "" : `<span>${escapeHtml(t.manageBtn)}</span>`}
               </button>
               <button class="qo-btn qo-btn-ghost" data-action="open-yaml" title="${escapeHtml(t.yamlSyncBtn)}">
-                ${icon("download")}${this._narrow ? "" : `<span>${escapeHtml(t.yamlSyncBtn)}</span>`}
+                ${icon("fileCode")}${this._narrow ? "" : `<span>${escapeHtml(t.yamlSyncBtn)}</span>`}
               </button>
               <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="refresh" title="${escapeHtml(t.refresh)}">
                 ${icon("refresh")}
               </button>
               <button class="qo-btn qo-btn-ghost qo-btn-sm" data-action="toggle-lang">
-                ${this._lang === "en" ? "中文" : "EN"}
+                ${icon("globe", "qo-ic qo-ic-sm")}<span>${this._lang === "en" ? "中文" : "EN"}</span>
               </button>
             </div>
           </div>
@@ -3753,7 +3861,7 @@ export class QuickOnboardPanel extends HTMLElement {
             this._activeTests.size > 0
               ? `<div class="qo-banner qo-banner-warn">
                   <span>${escapeHtml(t.activeFlashBanner(this._activeTests.size))}</span>
-                  <button class="qo-btn qo-btn-sm qo-btn-warn" data-action="restore-all">${escapeHtml(t.restoreAll)}</button>
+                  <button class="qo-btn qo-btn-sm qo-btn-warn" data-action="restore-all">${icon("undo")}${escapeHtml(t.restoreAll)}</button>
                 </div>`
               : ""
           }
@@ -3780,7 +3888,7 @@ export class QuickOnboardPanel extends HTMLElement {
                         .join("")}
                     </select>
                     <button class="qo-btn qo-btn-sm" data-action="open-area-modal">${icon("plus")}${escapeHtml(t.newArea)}</button>
-                    <button class="qo-btn qo-btn-ghost qo-btn-sm" data-action="exit-walk-mode">${escapeHtml(t.walkExit)}</button>
+                    <button class="qo-btn qo-btn-ghost qo-btn-sm" data-action="exit-walk-mode">${icon("close")}${escapeHtml(t.walkExit)}</button>
                   </div>
                 </div>`
               : ""
@@ -3791,7 +3899,7 @@ export class QuickOnboardPanel extends HTMLElement {
               ? `<section class="qo-banner qo-banner-live">
                   <div class="qo-live-top">
                     <span>${escapeHtml(t.liveHint)}</span>
-                    ${this._liveEvents.length > 0 ? `<button class="qo-btn qo-btn-sm qo-btn-ghost" data-action="clear-live">${escapeHtml(t.clearLive)}</button>` : ""}
+                    ${this._liveEvents.length > 0 ? `<button class="qo-btn qo-btn-sm qo-btn-ghost" data-action="clear-live">${icon("trash")}${escapeHtml(t.clearLive)}</button>` : ""}
                   </div>
                   ${this._liveEvents.length > 0 ? `<div class="qo-live-list">${this._renderLiveItemsHtml()}</div>` : ""}
                 </section>`
@@ -3802,13 +3910,13 @@ export class QuickOnboardPanel extends HTMLElement {
             <div class="qo-overview-row">
               <div class="qo-tabs" role="tablist">
                 <button class="qo-tab ${this._tab === "needs" ? "active" : ""}" data-action="set-tab" data-tab="needs">
-                  ${escapeHtml(t.tabNeeds)} <span class="qo-tab-num">${needsCount}</span>
+                  ${icon("clock", "qo-ic qo-ic-sm")}${escapeHtml(t.tabNeeds)} <span class="qo-tab-num">${needsCount}</span>
                 </button>
                 <button class="qo-tab ${this._tab === "done" ? "active" : ""}" data-action="set-tab" data-tab="done">
-                  ${escapeHtml(t.tabDone)} <span class="qo-tab-num">${doneCount}</span>
+                  ${icon("checkCircle", "qo-ic qo-ic-sm")}${escapeHtml(t.tabDone)} <span class="qo-tab-num">${doneCount}</span>
                 </button>
                 <button class="qo-tab ${this._tab === "all" ? "active" : ""}" data-action="set-tab" data-tab="all">
-                  ${escapeHtml(t.tabAll)} <span class="qo-tab-num">${scoped.length}</span>
+                  ${icon("grid", "qo-ic qo-ic-sm")}${escapeHtml(t.tabAll)} <span class="qo-tab-num">${scoped.length}</span>
                 </button>
               </div>
 
@@ -3834,7 +3942,7 @@ export class QuickOnboardPanel extends HTMLElement {
 
               ${
                 this._selectMode
-                  ? `<button class="qo-btn qo-btn-ghost qo-btn-sm" data-action="select-all-visible">${escapeHtml(t.batchSelectAll)}</button>`
+                  ? `<button class="qo-btn qo-btn-ghost qo-btn-sm" data-action="select-all-visible">${icon("checkSquare", "qo-ic qo-ic-sm")}${escapeHtml(t.batchSelectAll)}</button>`
                   : ""
               }
 
@@ -3882,6 +3990,8 @@ export class QuickOnboardPanel extends HTMLElement {
                         checked: this._hideVirtual,
                         label: escapeHtml(t.hideVirtual),
                         muted: true,
+                        iconOn: "eyeOff",
+                        iconOff: "eye",
                       })}
                     </div>`
                   : ""
