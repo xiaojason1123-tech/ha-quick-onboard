@@ -70,27 +70,27 @@ const AUTO_OFF_LABEL_RE =
   /(离家|睡眠|全关|必关|away[_\s-]?off|sleep[_\s-]?off|auto[_\s-]?off|turn[_\s-]?off|chi_jia_bi_guan|shui_mian_bi_guan)/i;
 
 const HA_COLOR_MAP = {
-  red: "#e53935",
-  pink: "#d81b60",
-  purple: "#8e24aa",
-  "deep-purple": "#5e35b1",
-  indigo: "#3949ab",
-  blue: "#1e88e5",
-  "light-blue": "#039be5",
-  cyan: "#00acc1",
-  teal: "#00897b",
-  green: "#43a047",
-  "light-green": "#7cb342",
-  lime: "#c0ca33",
-  yellow: "#fdd835",
-  amber: "#ffb300",
-  orange: "#fb8c00",
-  "deep-orange": "#f4511e",
-  brown: "#6d4c41",
-  grey: "#757575",
-  "blue-grey": "#546e7a",
-  primary: "var(--primary-color, #03a9f4)",
-  accent: "var(--accent-color, #ff9800)",
+  red: "#dc2626",
+  pink: "#db2777",
+  purple: "#7c3aed",
+  "deep-purple": "#6d28d9",
+  indigo: "#4f46e5",
+  blue: "#2563eb",
+  "light-blue": "#0284c7",
+  cyan: "#0891b2",
+  teal: "#0d9488",
+  green: "#16a34a",
+  "light-green": "#65a30d",
+  lime: "#84cc16",
+  yellow: "#ca8a04",
+  amber: "#d97706",
+  orange: "#ea580c",
+  "deep-orange": "#e11d48",
+  brown: "#78716c",
+  grey: "#64748b",
+  "blue-grey": "#475569",
+  primary: "var(--primary-color, #0284c7)",
+  accent: "var(--accent-color, #d97706)",
 };
 
 const LABEL_COLOR_CHOICES = [
@@ -108,8 +108,36 @@ const LABEL_COLOR_CHOICES = [
   "blue-grey",
 ];
 
+// Crisp inline monochrome SVG icon set (16px viewBox)
+const ICONS = {
+  menu: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>`,
+  bolt: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg>`,
+  radio: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.48M7.76 16.24a6 6 0 0 1 0-8.48M19.07 4.93a10 10 0 0 1 0 14.14M4.93 19.07a10 10 0 0 1 0-14.14"/></svg>`,
+  plus: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`,
+  download: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>`,
+  refresh: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>`,
+  search: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`,
+  sliders: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg>`,
+  edit: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
+  bell: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0"/></svg>`,
+  cover: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M12 10v10"/></svg>`,
+  warn: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4M12 17h.01"/></svg>`,
+  shield: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
+  lock: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`,
+  unlock: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>`,
+  mic: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 19v3M8 22h8"/></svg>`,
+  eyeOff: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a21.77 21.77 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a21.7 21.7 0 0 1-2.16 3.19M1 1l22 22"/></svg>`,
+  copy: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+  close: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>`,
+  room: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>`,
+  tag: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><circle cx="7" cy="7" r="1.5"/></svg>`,
+};
+
+function icon(name, cls = "qo-ic") {
+  return `<span class="${cls}" aria-hidden="true">${ICONS[name] || ""}</span>`;
+}
+
 // General-purpose bilingual smart-home term dictionary for clean ASCII entity_id suggestions.
-// Ordered longest-first at lookup time.
 const SEMANTIC_DICT = [
   ["阳台卧室", "balcony_bedroom"],
   ["主卫生间", "master_bathroom"],
@@ -243,191 +271,203 @@ const SEMANTIC_DICT = [
   ["九", "9"],
 ].sort((a, b) => b[0].length - a[0].length);
 
-const DOMAIN_ICONS = {
-  light: "💡",
-  switch: "🔌",
-  cover: "🪟",
-  climate: "🌡️",
-  fan: "🌀",
-  button: "🔔",
-  event: "🎛️",
-  sensor: "📊",
-  binary_sensor: "📡",
-  lock: "🔐",
-  vacuum: "🤖",
-  media_player: "🔊",
-  camera: "📷",
-  alarm_control_panel: "🛡️",
-  number: "🔢",
-  select: "📋",
-  update: "⬆️",
+const DOMAIN_NAMES = {
+  zh: {
+    light: "灯具",
+    switch: "开关",
+    cover: "窗帘",
+    climate: "温控",
+    fan: "风扇",
+    button: "按键",
+    event: "事件",
+    sensor: "传感",
+    binary_sensor: "二元传感",
+    lock: "门锁",
+    vacuum: "扫地机",
+    media_player: "影音",
+    camera: "摄像",
+    alarm_control_panel: "安防",
+    number: "数值",
+    select: "选项",
+  },
+  en: {
+    light: "Light",
+    switch: "Switch",
+    cover: "Cover",
+    climate: "Climate",
+    fan: "Fan",
+    button: "Button",
+    event: "Event",
+    sensor: "Sensor",
+    binary_sensor: "Binary",
+    lock: "Lock",
+    vacuum: "Vacuum",
+    media_player: "Media",
+    camera: "Camera",
+    alarm_control_panel: "Alarm",
+    number: "Number",
+    select: "Select",
+  },
 };
 
 const I18N = {
   zh: {
     appTitle: "设备快录",
-    subtitle: "零 Token 极速认亲 · 命名 · 分房 · 打标 · 导出",
     liveListen: "实时监听",
     liveListening: "监听中",
-    liveHint: "实时监听已开启 — 按一下任意无线开关 / 翻动魔方 / 触发门磁或人体传感器，将立即置顶认亲",
-    liveCaught: "刚触发设备",
-    editNow: "立即编辑",
+    liveHint: "实时监听已开启 — 按无线开关、翻魔方或触发传感器将立即置顶",
+    editNow: "去编辑",
     clearLive: "清空",
-    newArea: "+ 房间",
-    newLabel: "+ 标签",
-    exportYaml: "导出 YAML",
+    newArea: "新建房间",
+    newLabel: "新建标签",
+    exportYaml: "导出",
     refresh: "刷新",
-    progressText: (done, total, todo) => `已整理 ${done} / ${total} 台（待整理 ${todo} 台）`,
-    activeFlashBanner: (n) => `正在试探 ${n} 个实体，将在数秒后自动复原`,
-    restoreAll: "立即复原全部",
+    progressShort: (done, total) => `${done} / ${total}`,
+    progressLabel: (done, total, todo) => `已整理 ${done} / ${total}，剩余 ${todo} 台`,
+    activeFlashBanner: (n) => `正在试探 ${n} 个实体，稍后自动复原`,
+    restoreAll: "立即复原",
     tabNeeds: "待整理",
     tabDone: "已整理",
     tabAll: "全部",
-    searchPlaceholder: "搜索设备名 / 型号 / 房间 / 实体 ID...",
+    searchPlaceholder: "搜索设备、型号、房间或实体 ID",
+    filtersBtn: "筛选",
     allIntegrations: "全部集成 / 网关",
     allModels: "全部型号",
     groupByModel: "按型号分组",
-    hideVirtual: "隐藏系统/虚拟设备",
+    hideVirtual: "隐藏虚拟设备",
     unassignedArea: "未分房",
-    needsSetupBadge: "待整理",
-    organizedBadge: "已整理",
     edit: "编辑",
-    flashLight: (s) => `⚡ 亮 ${s}s`,
+    flashLight: (s) => `亮 ${s}s`,
     flashing: "复原",
-    jogCover: "🪟 微动",
-    identify: "🔔 识别",
-    testSwitch: "⚠️ 试切 2s",
+    jogCover: "微动",
+    identify: "识别",
+    testSwitch: "试切 2s",
     noDevices: "当前筛选条件下没有设备",
-    loading: "正在读取 Home Assistant 注册表...",
+    loading: "正在读取 Home Assistant 注册表…",
     loadError: "读取注册表失败",
-    editorRoom: "1. 归属房间（Area）",
-    editorDevice: "2. 设备名称与设备标签",
-    deviceNameLabel: "设备显示名（name_by_user）",
-    deviceNamePlaceholder: "例如：书房吊柜灯带 / 客厅电视墙射灯1",
-    prependAreaBtn: "填入房间前缀",
-    deviceLabelsLabel: "设备级标签",
-    editorEntities: "3. 实体配置（命名 / entity_id / Assist / 保护）",
-    strategyLabel: "entity_id 策略",
-    strategySmart: "英文语义词典",
+    editorRoom: "归属房间",
+    editorDevice: "设备信息",
+    deviceNameLabel: "设备名称",
+    deviceNamePlaceholder: "例如：书房吊柜灯带 / 客厅射灯1",
+    prependAreaBtn: "加房间前缀",
+    deviceLabelsLabel: "设备标签",
+    editorEntities: "实体配置",
+    strategySmart: "智能英文",
     strategyKeep: "保留原 ID",
-    strategyManual: "手动编辑",
-    lockedBanner: "已整理设备：为防自动化/仪表盘断链，原 entity_id 已锁定",
-    unlockBtn: "🔓 解锁修改",
-    autoHideIdentify: "🙈 保存时自动隐藏 Identify 识别按钮",
-    singlePrimaryHint: "单功能主实体：名称留空自动继承设备名（避免重复）",
+    strategyManual: "手动",
+    lockedBanner: "已整理设备：为防自动化和仪表盘断链，entity_id 已默认锁定",
+    unlockBtn: "解锁修改",
+    autoHideIdentify: "保存时自动隐藏 Identify 识别按钮",
+    singlePrimaryHint: "单功能主实体：名称留空即可继承设备名，避免重复后缀",
     entityNameLabel: "实体名称",
     entityNamePlaceholderSingle: "留空 = 继承设备名",
     entityNamePlaceholderMulti: "简洁角色名，如：照明 / 暖风 / 左键",
     entityIdLabel: "entity_id",
     aliasesLabel: "口语别名（逗号分隔）",
-    aliasesPlaceholder: "如：书房灯带, 书房吊柜底板灯带",
-    assistExpose: "🎙️ Assist 语音/AI",
-    hiddenToggle: "🙈 隐藏实体",
-    alwaysOnGuard: "🛡️ 常供电保护",
-    alwaysOnApplied: "已一键应用：隐藏 + 关闭 Assist + 匹配保护标签",
-    alwaysOnNoLabel: "已隐藏并关闭 Assist（提示：尚未建「常供电」类标签，可点击 + 标签 新建）",
-    showDisabled: (n) => `展开已停用实体 (${n})`,
+    aliasesPlaceholder: "如：书房灯带, 吊柜灯带",
+    assistExpose: "Assist 语音/AI",
+    hiddenToggle: "隐藏实体",
+    alwaysOnGuard: "常供电保护",
+    alwaysOnApplied: "已设为常供电保护：隐藏 + 关闭 Assist + 自动打标",
+    alwaysOnNoLabel: "已隐藏并关闭 Assist（尚未建「常供电」标签，可点击新建标签补充）",
+    showDisabled: (n) => `查看已停用实体 (${n})`,
     hideDisabled: "收起已停用实体",
     cancel: "取消",
     save: "保存",
     saveNext: "保存并下一台",
-    saveFlashNext: "⚡ 保存并闪下一盏",
-    saving: "保存中...",
+    saveFlashNext: "保存并闪下一盏",
+    saving: "保存中…",
     savedToast: "已保存到 Home Assistant",
     saveErrorToast: "保存失败",
-    noNextDevice: "当前筛选列表已无下一台待整理设备 🎉",
-    noNextLight: "当前筛选列表已无下一盏待整理灯具 🎉",
-    confirmSwitchTitle: "⚠️ 开关断电安全确认",
+    noNextDevice: "当前列表已全部整理完毕",
+    noNextLight: "当前列表已无下一盏待整理灯具",
+    confirmSwitchTitle: "开关断电安全确认",
     confirmSwitchBody: (name, eid) =>
-      `即将临时翻转开关「${name}」（${eid}）并在 2 秒后自动复原。\n\n请确认该回路未接入路由器、NAS、网关、鱼缸或常供电智能灯，避免误断电！`,
+      `即将临时翻转「${name}」（${eid}）并在 2 秒后自动复原。\n\n请确认该回路未连接路由器、NAS、网关或常供电智能灯，避免误断电。`,
     confirmSwitchOk: "确认安全，试切 2 秒",
-    confirmUnlockTitle: "🔓 解锁修改 entity_id？",
+    confirmUnlockTitle: "解锁修改 entity_id？",
     confirmUnlockBody:
-      "该设备此前已整理。Home Assistant 修改 entity_id 不会自动更新现有的自动化、脚本或仪表盘引用。\n\n确认要解锁编辑其 entity_id 吗？",
+      "该设备此前已完成整理。修改 entity_id 不会自动同步更新现有自动化、脚本或仪表盘引用。\n\n确定解锁修改吗？",
     confirmUnlockOk: "确认解锁",
-    createAreaTitle: "新建房间（Area）",
+    createAreaTitle: "新建房间",
     areaNameLabel: "房间名称 *",
     areaNamePlaceholder: "例如：书房 / Living Room",
     areaIconLabel: "MDI 图标（可选）",
-    areaAliasesLabel: "房间别名（逗号分隔，可选）",
-    areaLabelsLabel: "所属区域标签（可选）",
-    createBtn: "立即创建",
+    areaAliasesLabel: "口语别名（逗号分隔，可选）",
+    areaLabelsLabel: "区域标签（可选）",
+    createBtn: "创建",
     areaCreated: "房间已创建",
-    createLabelTitle: "新建标签（Label）",
+    createLabelTitle: "新建标签",
     labelNameLabel: "标签名称 *",
     labelNamePlaceholder: "例如：常供电勿关 / 离家必关",
-    labelColorLabel: "颜色",
+    labelColorLabel: "标签颜色",
     labelIconLabel: "MDI 图标（可选）",
-    labelDescLabel: "说明（可选）",
+    labelDescLabel: "备注说明（可选）",
     labelCreated: "标签已创建",
-    exportTitle: "导出标准 devices.yaml 资产台账",
-    exportScopeAll: "包含当前可见设备",
-    exportScopeDone: "仅导出已整理设备",
-    copyYaml: "📋 复制 YAML",
-    downloadYaml: "⬇ 下载 devices.yaml",
+    exportTitle: "导出 devices.yaml",
+    exportScopeAll: "当前可见设备",
+    exportScopeDone: "仅已整理设备",
+    copyYaml: "复制 YAML",
+    downloadYaml: "下载文件",
     copiedToast: "已复制到剪贴板",
-    copyFailedToast: "复制失败，请手动全选复制",
-    identifySent: "已触发设备 Identify 识别信号",
-    coverJogged: "窗帘已微动，将在 4 秒后复原",
-    coverOpenStop: "位置未知：已短点开合 2.5 秒并停止",
-    lightFlashing: (s) => `已点亮/闪烁，${s} 秒后自动复原`,
+    copyFailedToast: "复制失败，请手动选择复制",
+    identifySent: "已发送 Identify 识别信号",
+    coverJogged: "窗帘已微动，4 秒后自动复原",
+    coverOpenStop: "位置未知：已短动 2.5 秒并停止",
+    lightFlashing: (s) => `已点亮/闪烁，${s} 秒后复原`,
     lightRestored: "已复原设备状态",
     switchTested: "已安全试切，2 秒后复原",
-    exposeUnavailable: "当前 HA 版本不支持 Assist 暴露接口，已自动跳过",
     unknownModel: "未标注型号",
     unknownIntegration: "其他集成",
     requiredField: "请填写必填项",
   },
   en: {
     appTitle: "Quick Onboard",
-    subtitle: "Zero-token rapid device identification, naming, tagging & YAML export",
     liveListen: "Live Catch",
     liveListening: "Listening",
-    liveHint: "Live Catch active — press any wireless button, flip a cube, or trigger a sensor to pin it here immediately",
-    liveCaught: "Just Triggered",
-    editNow: "Edit Now",
+    liveHint: "Live Catch active — press a wireless button, flip a cube, or trigger a sensor to pin it here",
+    editNow: "Edit",
     clearLive: "Clear",
-    newArea: "+ Area",
-    newLabel: "+ Label",
-    exportYaml: "Export YAML",
+    newArea: "New Area",
+    newLabel: "New Label",
+    exportYaml: "Export",
     refresh: "Refresh",
-    progressText: (done, total, todo) => `Organized ${done} / ${total} (${todo} remaining)`,
-    activeFlashBanner: (n) => `Testing ${n} entity(ies) — will auto-restore shortly`,
-    restoreAll: "Restore All Now",
+    progressShort: (done, total) => `${done} / ${total}`,
+    progressLabel: (done, total, todo) => `${done} of ${total} organized · ${todo} remaining`,
+    activeFlashBanner: (n) => `Testing ${n} entity(ies) — auto-restoring shortly`,
+    restoreAll: "Restore All",
     tabNeeds: "Needs Setup",
     tabDone: "Organized",
     tabAll: "All",
-    searchPlaceholder: "Search device, model, area, entity_id...",
+    searchPlaceholder: "Search device, model, area, or entity_id",
+    filtersBtn: "Filters",
     allIntegrations: "All Integrations / Hubs",
     allModels: "All Models",
     groupByModel: "Group by Model",
-    hideVirtual: "Hide system/virtual",
+    hideVirtual: "Hide virtual",
     unassignedArea: "No Area",
-    needsSetupBadge: "Needs Setup",
-    organizedBadge: "Organized",
     edit: "Edit",
-    flashLight: (s) => `⚡ Flash ${s}s`,
+    flashLight: (s) => `Flash ${s}s`,
     flashing: "Restore",
-    jogCover: "🪟 Jog",
-    identify: "🔔 Identify",
-    testSwitch: "⚠️ Test 2s",
-    noDevices: "No devices match the current filters",
-    loading: "Loading Home Assistant registries...",
+    jogCover: "Jog",
+    identify: "Identify",
+    testSwitch: "Test 2s",
+    noDevices: "No devices match your filters",
+    loading: "Loading Home Assistant registries…",
     loadError: "Failed to load registries",
-    editorRoom: "1. Area",
-    editorDevice: "2. Device Name & Labels",
-    deviceNameLabel: "Device Name (name_by_user)",
+    editorRoom: "Area",
+    editorDevice: "Device",
+    deviceNameLabel: "Device Name",
     deviceNamePlaceholder: "e.g., Study Cabinet Strip / Living Room Spot 1",
     prependAreaBtn: "Prefix Area",
     deviceLabelsLabel: "Device Labels",
-    editorEntities: "3. Entities (Naming / entity_id / Assist / Guard)",
-    strategyLabel: "entity_id Mode",
+    editorEntities: "Entities",
     strategySmart: "Smart Slug",
-    strategyKeep: "Keep Original",
+    strategyKeep: "Keep ID",
     strategyManual: "Manual",
-    lockedBanner: "Organized device: entity_id locked to prevent breaking automations/dashboards",
-    unlockBtn: "🔓 Unlock",
-    autoHideIdentify: "🙈 Auto-hide Identify button(s) on save",
+    lockedBanner: "Organized device: entity_id locked to prevent breaking automations or dashboards",
+    unlockBtn: "Unlock",
+    autoHideIdentify: "Auto-hide Identify button(s) on save",
     singlePrimaryHint: "Single primary entity: leave name blank to inherit device name cleanly",
     entityNameLabel: "Entity Name",
     entityNamePlaceholderSingle: "Blank = inherit device name",
@@ -435,31 +475,31 @@ const I18N = {
     entityIdLabel: "entity_id",
     aliasesLabel: "Voice Aliases (comma-separated)",
     aliasesPlaceholder: "e.g., Study Strip, Desk Light",
-    assistExpose: "🎙️ Assist Expose",
-    hiddenToggle: "🙈 Hidden",
-    alwaysOnGuard: "🛡️ Always-On Guard",
+    assistExpose: "Assist Voice/AI",
+    hiddenToggle: "Hidden",
+    alwaysOnGuard: "Always-On Guard",
     alwaysOnApplied: "Applied: Hidden + Assist OFF + protection label matched",
-    alwaysOnNoLabel: "Hidden & Assist OFF (tip: create an 'Always-On' label with + Label)",
+    alwaysOnNoLabel: "Hidden & Assist OFF (create an 'Always-On' label anytime via New Label)",
     showDisabled: (n) => `Show disabled entities (${n})`,
     hideDisabled: "Hide disabled entities",
     cancel: "Cancel",
     save: "Save",
     saveNext: "Save & Next",
-    saveFlashNext: "⚡ Save & Flash Next",
-    saving: "Saving...",
+    saveFlashNext: "Save & Flash Next",
+    saving: "Saving…",
     savedToast: "Saved to Home Assistant",
     saveErrorToast: "Save failed",
-    noNextDevice: "No more unorganized devices in current filter 🎉",
-    noNextLight: "No more unorganized lights in current filter 🎉",
-    confirmSwitchTitle: "⚠️ Power Cut Safety Check",
+    noNextDevice: "All devices in current list are organized",
+    noNextLight: "No more unorganized lights in current list",
+    confirmSwitchTitle: "Power Cut Safety Check",
     confirmSwitchBody: (name, eid) =>
-      `About to toggle switch "${name}" (${eid}) and restore it after 2 seconds.\n\nMake sure this circuit is NOT powering a router, NAS, hub, or smart light!`,
+      `About to toggle "${name}" (${eid}) and restore it after 2 seconds.\n\nConfirm this circuit is NOT powering a router, NAS, hub, or smart light.`,
     confirmSwitchOk: "Confirmed Safe, Test 2s",
-    confirmUnlockTitle: "🔓 Unlock entity_id?",
+    confirmUnlockTitle: "Unlock entity_id?",
     confirmUnlockBody:
-      "This device is already organized. Changing an entity_id in Home Assistant will NOT automatically update existing automations, scripts, or dashboards.\n\nUnlock entity_id editing anyway?",
+      "This device is already organized. Renaming an entity_id will NOT automatically update existing automations, scripts, or dashboards.\n\nUnlock editing anyway?",
     confirmUnlockOk: "Unlock Anyway",
-    createAreaTitle: "Create New Area",
+    createAreaTitle: "New Area",
     areaNameLabel: "Area Name *",
     areaNamePlaceholder: "e.g., Study / Living Room",
     areaIconLabel: "MDI Icon (optional)",
@@ -467,27 +507,26 @@ const I18N = {
     areaLabelsLabel: "Area Labels (optional)",
     createBtn: "Create",
     areaCreated: "Area created",
-    createLabelTitle: "Create New Label",
+    createLabelTitle: "New Label",
     labelNameLabel: "Label Name *",
     labelNamePlaceholder: "e.g., Always-On Guard / Away Off",
     labelColorLabel: "Color",
     labelIconLabel: "MDI Icon (optional)",
     labelDescLabel: "Description (optional)",
     labelCreated: "Label created",
-    exportTitle: "Export devices.yaml Inventory",
-    exportScopeAll: "Current visible devices",
-    exportScopeDone: "Organized devices only",
-    copyYaml: "📋 Copy YAML",
-    downloadYaml: "⬇ Download devices.yaml",
+    exportTitle: "Export devices.yaml",
+    exportScopeAll: "Current visible",
+    exportScopeDone: "Organized only",
+    copyYaml: "Copy YAML",
+    downloadYaml: "Download",
     copiedToast: "Copied to clipboard",
-    copyFailedToast: "Copy failed, please select and copy manually",
+    copyFailedToast: "Copy failed — please copy manually",
     identifySent: "Identify signal sent",
     coverJogged: "Cover jogged — restoring in 4s",
     coverOpenStop: "Position unknown: nudged 2.5s and stopped",
     lightFlashing: (s) => `Flashing light — auto-restoring in ${s}s`,
     lightRestored: "Restored original state",
     switchTested: "Switch toggled — restoring in 2s",
-    exposeUnavailable: "Assist expose API unavailable on this HA instance",
     unknownModel: "Unknown Model",
     unknownIntegration: "Other",
     requiredField: "Please fill in required fields",
@@ -514,24 +553,22 @@ function getObjectId(entityId) {
 }
 
 function resolveColor(color) {
-  if (!color) return "#607d8b";
+  if (!color) return "#64748b";
   if (color.startsWith("#") || color.startsWith("rgb") || color.startsWith("var(")) {
     return color;
   }
-  return HA_COLOR_MAP[color] || "#607d8b";
+  return HA_COLOR_MAP[color] || "#64748b";
 }
 
 function isIdentifyEntity(entity) {
   if (!entity) return false;
-  const domain = getDomain(entity.entity_id);
-  if (domain !== "button") return false;
+  if (getDomain(entity.entity_id) !== "button") return false;
   const raw = `${entity.entity_id} ${entity.original_name || ""} ${entity.name || ""}`;
   return /identify/i.test(raw);
 }
 
 function isPrimaryControllable(entity) {
   if (!entity || entity.disabled_by || isIdentifyEntity(entity)) return false;
-  const domain = getDomain(entity.entity_id);
   return [
     "light",
     "switch",
@@ -544,7 +581,7 @@ function isPrimaryControllable(entity) {
     "event",
     "binary_sensor",
     "sensor",
-  ].includes(domain);
+  ].includes(getDomain(entity.entity_id));
 }
 
 function isGenericDeviceName(name) {
@@ -557,22 +594,17 @@ function transliterateToSlug(text) {
   let s = String(text || "").trim();
   if (!s) return "";
   for (const [cn, en] of SEMANTIC_DICT) {
-    if (s.includes(cn)) {
-      s = s.split(cn).join(` ${en} `);
-    }
+    if (s.includes(cn)) s = s.split(cn).join(` ${en} `);
   }
   s = s
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/_+/g, "_")
     .replace(/^_+|_+$/g, "");
-  // Deduplicate immediate repeated tokens like "study_study_light" -> "study_light"
   const parts = s.split("_").filter(Boolean);
   const deduped = [];
   for (const p of parts) {
-    if (deduped.length === 0 || deduped[deduped.length - 1] !== p) {
-      deduped.push(p);
-    }
+    if (deduped.length === 0 || deduped[deduped.length - 1] !== p) deduped.push(p);
   }
   return deduped.join("_");
 }
@@ -587,8 +619,6 @@ function buildSmartEntityId({
 }) {
   const domain = getDomain(entity.entity_id);
   const origObj = getObjectId(entity.entity_id);
-
-  // Keep identify buttons simple unless renamed
   const areaSlug = transliterateToSlug(areaName);
   const devSlug = transliterateToSlug(deviceName);
   const sufSlug = transliterateToSlug(suffixName);
@@ -597,35 +627,29 @@ function buildSmartEntityId({
   const pushTokens = (slug) => {
     if (!slug) return;
     for (const part of slug.split("_").filter(Boolean)) {
-      if (tokens[tokens.length - 1] !== part) {
-        tokens.push(part);
-      }
+      if (tokens[tokens.length - 1] !== part) tokens.push(part);
     }
   };
 
-  if (areaSlug && (!devSlug || !devSlug.startsWith(areaSlug))) {
-    pushTokens(areaSlug);
-  }
+  if (areaSlug && (!devSlug || !devSlug.startsWith(areaSlug))) pushTokens(areaSlug);
   pushTokens(devSlug);
 
   if (!isSinglePrimary) {
     if (sufSlug) {
       pushTokens(sufSlug);
     } else {
-      // Derive suffix from original entity name or object_id tail
-      const origHint = transliterateToSlug(entity.original_name || "");
-      const cleanOrigHint = origHint.replace(/^(lightbulb|dimmer|wall_switch)$/, "");
-      if (cleanOrigHint) {
-        pushTokens(cleanOrigHint);
+      const origHint = transliterateToSlug(entity.original_name || "").replace(
+        /^(lightbulb|dimmer|wall_switch)$/,
+        ""
+      );
+      if (origHint) {
+        pushTokens(origHint);
       } else {
         const tailMatch = origObj.match(
           /(side_\d+|button_\d+|switch_\d+|ch_?\d+|battery|temperature|humidity|illuminance|identify|light|heater|power|energy|\d+)$/i
         );
-        if (tailMatch) {
-          pushTokens(tailMatch[1].toLowerCase());
-        } else if (domain === "button" && isIdentifyEntity(entity)) {
-          pushTokens("identify");
-        }
+        if (tailMatch) pushTokens(tailMatch[1].toLowerCase());
+        else if (domain === "button" && isIdentifyEntity(entity)) pushTokens("identify");
       }
     }
   } else if (sufSlug) {
@@ -640,7 +664,10 @@ function buildSmartEntityId({
   let candidate = `${domain}.${base}`;
   if (candidate !== entity.entity_id && takenIds.has(candidate)) {
     let idx = 2;
-    while (takenIds.has(`${domain}.${base}_${idx}`) && `${domain}.${base}_${idx}` !== entity.entity_id) {
+    while (
+      takenIds.has(`${domain}.${base}_${idx}`) &&
+      `${domain}.${base}_${idx}` !== entity.entity_id
+    ) {
       idx += 1;
     }
     candidate = `${domain}.${base}_${idx}`;
@@ -673,21 +700,42 @@ const STYLES = `
 :host {
   display: block;
   min-height: 100vh;
-  background: var(--primary-background-color, #fafafa);
-  color: var(--primary-text-color, #212121);
-  font-family: var(--paper-font-body1_-_font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif);
+  background: var(--primary-background-color, #f4f6f9);
+  color: var(--primary-text-color, #111827);
+  font-family: var(--paper-font-body1_-_font-family, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", Roboto, sans-serif);
+  -webkit-font-smoothing: antialiased;
   box-sizing: border-box;
-  --qo-card: var(--card-background-color, #ffffff);
-  --qo-border: var(--divider-color, rgba(0, 0, 0, 0.12));
-  --qo-primary: var(--primary-color, #03a9f4);
-  --qo-secondary: var(--secondary-text-color, #6b7280);
-  --qo-success: var(--success-color, #2e7d32);
-  --qo-warning: var(--warning-color, #ef6c00);
-  --qo-error: var(--error-color, #d32f2f);
-  --qo-radius: 12px;
+
+  --qo-bg: var(--primary-background-color, #f4f6f9);
+  --qo-surface: var(--card-background-color, #ffffff);
+  --qo-surface-subtle: rgba(127, 137, 154, 0.08);
+  --qo-surface-hover: rgba(127, 137, 154, 0.13);
+  --qo-border: var(--divider-color, rgba(15, 23, 42, 0.08));
+  --qo-primary: var(--primary-color, #0284c7);
+  --qo-primary-soft: rgba(2, 132, 199, 0.12);
+  --qo-text: var(--primary-text-color, #111827);
+  --qo-muted: var(--secondary-text-color, #64748b);
+  --qo-success: var(--success-color, #16a34a);
+  --qo-success-soft: rgba(22, 163, 74, 0.12);
+  --qo-warning: var(--warning-color, #d97706);
+  --qo-warning-soft: rgba(217, 119, 6, 0.13);
+  --qo-error: var(--error-color, #dc2626);
+  --qo-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.03);
+  --qo-shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.24);
+  --qo-radius: 14px;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
+
+.qo-ic {
+  width: 15px;
+  height: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.qo-ic svg { width: 100%; height: 100%; }
 
 .qo-shell {
   display: flex;
@@ -695,19 +743,25 @@ const STYLES = `
   min-height: 100vh;
 }
 
+/* ---- Clean Top App Bar ---- */
 .qo-header {
   position: sticky;
   top: 0;
   z-index: 20;
-  background: var(--app-header-background-color, var(--qo-card));
-  color: var(--app-header-text-color, var(--primary-text-color, #212121));
+  background: var(--app-header-background-color, var(--qo-surface));
+  color: var(--app-header-text-color, var(--qo-text));
   border-bottom: 1px solid var(--qo-border);
-  padding: 10px 14px;
+  backdrop-filter: blur(12px);
+}
+
+.qo-header-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 10px 18px;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 12px;
 }
 
 .qo-header-left {
@@ -717,563 +771,627 @@ const STYLES = `
   min-width: 0;
 }
 
-.qo-menu-btn {
-  width: 40px;
-  height: 40px;
+.qo-brand-icon {
+  width: 32px;
+  height: 32px;
   border-radius: 10px;
-  border: 1px solid var(--qo-border);
-  background: transparent;
-  color: inherit;
-  font-size: 20px;
-  cursor: pointer;
+  background: var(--qo-primary-soft);
+  color: var(--qo-primary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
-
-.qo-title-wrap {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.qo-title-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
+.qo-brand-icon .qo-ic { width: 17px; height: 17px; }
 
 .qo-title {
   margin: 0;
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 700;
-  line-height: 1.2;
-}
-
-.qo-ver {
-  font-size: 11px;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: rgba(3, 169, 244, 0.14);
-  color: var(--qo-primary);
-  font-weight: 600;
-}
-
-.qo-subtitle {
-  font-size: 12px;
-  color: var(--qo-secondary);
+  letter-spacing: -0.01em;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .qo-header-actions {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
+/* ---- Buttons (Clear Visual Hierarchy: Ghost / Tonal / Primary / Warn) ---- */
 .qo-btn {
-  min-height: 38px;
-  padding: 6px 12px;
+  min-height: 36px;
+  padding: 0 12px;
   border-radius: 10px;
-  border: 1px solid var(--qo-border);
-  background: var(--qo-card);
-  color: var(--primary-text-color, #212121);
+  border: 1px solid transparent;
+  background: var(--qo-surface-subtle);
+  color: var(--qo-text);
   font-size: 13px;
   font-weight: 600;
+  font-family: inherit;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  transition: transform 0.08s ease, background 0.15s ease, border-color 0.15s ease;
+  gap: 6px;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.08s ease, border-color 0.15s ease;
   white-space: nowrap;
 }
 
-.qo-btn:active { transform: scale(0.97); }
-.qo-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.qo-btn:hover:not(:disabled) { border-color: var(--qo-primary); }
+.qo-btn:hover:not(:disabled) { background: var(--qo-surface-hover); }
+.qo-btn:active:not(:disabled) { transform: scale(0.98); }
+.qo-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.qo-btn-ghost {
+  background: transparent;
+  color: var(--qo-muted);
+}
+.qo-btn-ghost:hover:not(:disabled) {
+  background: var(--qo-surface-subtle);
+  color: var(--qo-text);
+}
+
+.qo-btn-icon {
+  width: 36px;
+  padding: 0;
+}
 
 .qo-btn-primary {
   background: var(--qo-primary);
-  border-color: var(--qo-primary);
   color: #ffffff;
 }
+.qo-btn-primary:hover:not(:disabled) { filter: brightness(1.06); background: var(--qo-primary); }
+
+.qo-btn-tonal {
+  background: var(--qo-primary-soft);
+  color: var(--qo-primary);
+}
+.qo-btn-tonal:hover:not(:disabled) { filter: brightness(0.96); background: var(--qo-primary-soft); }
 
 .qo-btn-success {
-  background: var(--qo-success);
-  border-color: var(--qo-success);
-  color: #ffffff;
+  background: var(--qo-success-soft);
+  color: var(--qo-success);
 }
+.qo-btn-success:hover:not(:disabled) { background: rgba(22, 163, 74, 0.2); }
 
 .qo-btn-warn {
-  background: rgba(255, 152, 0, 0.15);
-  border-color: var(--qo-warning);
+  background: var(--qo-warning-soft);
   color: var(--qo-warning);
 }
+.qo-btn-warn:hover:not(:disabled) { background: rgba(217, 119, 6, 0.2); }
 
 .qo-btn-danger {
   background: var(--qo-error);
-  border-color: var(--qo-error);
   color: #ffffff;
 }
+.qo-btn-danger:hover:not(:disabled) { filter: brightness(1.06); background: var(--qo-error); }
 
 .qo-btn-live-on {
-  background: rgba(46, 125, 50, 0.16);
-  border-color: var(--qo-success);
+  background: var(--qo-success-soft);
   color: var(--qo-success);
 }
 
 .qo-btn-sm {
-  min-height: 34px;
-  padding: 4px 10px;
-  font-size: 12px;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 12.5px;
   border-radius: 8px;
 }
 
 .qo-pulse {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--qo-success);
-  display: inline-block;
-  animation: qoPulse 1.4s infinite;
+  animation: qoPulse 1.5s infinite;
 }
-
 @keyframes qoPulse {
   0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.35; transform: scale(1.35); }
+  50% { opacity: 0.35; transform: scale(1.4); }
 }
 
+/* ---- Main Workspace ---- */
 .qo-main {
   width: 100%;
-  max-width: 1180px;
+  max-width: 1120px;
   margin: 0 auto;
-  padding: 12px 14px 48px;
+  padding: 18px 18px 56px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
 }
 
-.qo-progress-card {
-  background: var(--qo-card);
-  border: 1px solid var(--qo-border);
+/* ---- Slim Banners (Active Flash / Live Catch) ---- */
+.qo-banner {
   border-radius: var(--qo-radius);
-  padding: 12px 14px;
+  padding: 12px 16px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
-.qo-progress-row {
-  display: flex;
-  justify-content: space-between;
+.qo-banner-warn {
+  background: var(--qo-warning-soft);
+  color: var(--qo-warning);
+  flex-direction: row;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
   flex-wrap: wrap;
   font-size: 13px;
   font-weight: 600;
 }
 
-.qo-progress-bar {
-  width: 100%;
-  height: 8px;
-  border-radius: 999px;
-  background: var(--qo-border);
-  overflow: hidden;
+.qo-banner-live {
+  background: var(--qo-success-soft);
+  color: var(--qo-success);
 }
 
-.qo-progress-fill {
-  height: 100%;
-  background: linear-gradient(90deg, var(--qo-primary), var(--qo-success));
-  border-radius: 999px;
-  transition: width 0.25s ease;
-}
-
-.qo-flash-banner {
-  background: rgba(255, 152, 0, 0.14);
-  border: 1px solid var(--qo-warning);
-  border-radius: var(--qo-radius);
-  padding: 10px 14px;
+.qo-live-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  flex-wrap: wrap;
   font-size: 13px;
-  font-weight: 600;
-  color: var(--qo-warning);
-}
-
-.qo-live-panel {
-  background: rgba(46, 125, 50, 0.08);
-  border: 1px solid rgba(46, 125, 50, 0.45);
-  border-radius: var(--qo-radius);
-  padding: 10px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.qo-live-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--qo-success);
   font-weight: 600;
 }
 
 .qo-live-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .qo-live-item {
-  background: var(--qo-card);
-  border: 1px solid var(--qo-success);
+  background: var(--qo-surface);
+  color: var(--qo-text);
   border-radius: 10px;
-  padding: 8px 10px;
+  padding: 10px 14px;
+  box-shadow: var(--qo-shadow);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 
-.qo-live-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 13px;
+.qo-live-name {
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .qo-live-sub {
-  font-size: 11px;
-  color: var(--qo-secondary);
-  font-family: monospace;
+  font-size: 12px;
+  color: var(--qo-muted);
+  margin-top: 2px;
 }
 
-.qo-filters {
-  background: var(--qo-card);
-  border: 1px solid var(--qo-border);
-  border-radius: var(--qo-radius);
-  padding: 12px;
+/* ---- Unified Overview & Control Bar ---- */
+.qo-controls {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
-.qo-tabs {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.qo-tab {
-  min-height: 36px;
-  padding: 6px 14px;
-  border-radius: 999px;
-  border: 1px solid var(--qo-border);
-  background: transparent;
-  color: var(--primary-text-color, #212121);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.qo-tab.active {
-  background: var(--qo-primary);
-  border-color: var(--qo-primary);
-  color: #ffffff;
-}
-
-.qo-filter-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
-
-.qo-input, .qo-select, .qo-textarea {
-  min-height: 40px;
-  padding: 8px 11px;
-  border-radius: 10px;
-  border: 1px solid var(--qo-border);
-  background: var(--primary-background-color, #fafafa);
-  color: var(--primary-text-color, #212121);
-  font-size: 14px;
-  font-family: inherit;
-}
-
-.qo-input:focus, .qo-select:focus, .qo-textarea:focus {
-  outline: 2px solid var(--qo-primary);
-  border-color: var(--qo-primary);
-}
-
-.qo-input:disabled {
-  opacity: 0.65;
-  cursor: not-allowed;
-}
-
-.qo-search {
-  flex: 1 1 220px;
-  min-width: 180px;
-}
-
-.qo-select {
-  flex: 0 1 220px;
-  max-width: 100%;
-}
-
-.qo-check-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--qo-border);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  user-select: none;
-}
-
-.qo-check-pill input {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  accent-color: var(--qo-primary);
-}
-
-.qo-group-header {
+.qo-overview-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 4px 2px;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.qo-tabs {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--qo-surface-subtle);
+  gap: 2px;
+}
+
+.qo-tab {
+  min-height: 34px;
+  padding: 0 14px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: var(--qo-muted);
   font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.qo-tab.active {
+  background: var(--qo-surface);
+  color: var(--qo-text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.qo-tab-num {
+  font-size: 11.5px;
+  font-weight: 600;
+  opacity: 0.7;
+}
+
+.qo-progress-inline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 220px;
+  flex: 0 1 320px;
+}
+
+.qo-progress-text {
+  font-size: 12.5px;
+  color: var(--qo-muted);
+  white-space: nowrap;
+}
+
+.qo-progress-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--qo-surface-subtle);
+  overflow: hidden;
+  min-width: 80px;
+}
+
+.qo-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--qo-primary);
+  transition: width 0.3s ease;
+}
+
+.qo-toolbar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.qo-search-wrap {
+  position: relative;
+  flex: 1 1 240px;
+  min-width: 180px;
+}
+
+.qo-search-wrap .qo-ic {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--qo-muted);
+  pointer-events: none;
+}
+
+.qo-input, .qo-select {
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--qo-border);
+  background: var(--qo-surface);
+  color: var(--qo-text);
+  font-size: 14px;
+  font-family: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.qo-search-input {
+  width: 100%;
+  padding-left: 36px;
+}
+
+.qo-input:focus, .qo-select:focus {
+  outline: none;
+  border-color: var(--qo-primary);
+  box-shadow: 0 0 0 3px var(--qo-primary-soft);
+}
+
+.qo-input:disabled {
+  opacity: 0.6;
+  background: var(--qo-surface-subtle);
+  cursor: not-allowed;
+}
+
+.qo-select {
+  max-width: 220px;
+  cursor: pointer;
+}
+
+.qo-filter-extras {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ---- Sleek iOS/HA Toggle Switch ---- */
+.qo-switch-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--qo-text);
+  cursor: pointer;
+  user-select: none;
+  min-height: 34px;
+}
+
+.qo-switch-label.muted { color: var(--qo-muted); font-size: 12.5px; }
+
+.qo-switch {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.qo-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+  position: absolute;
+}
+
+.qo-switch-track {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: rgba(127, 137, 154, 0.34);
+  transition: background 0.18s ease;
+}
+
+.qo-switch-track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  transition: transform 0.18s ease;
+}
+
+.qo-switch input:checked + .qo-switch-track {
+  background: var(--qo-primary);
+}
+
+.qo-switch input:checked + .qo-switch-track::after {
+  transform: translateX(16px);
+}
+
+.qo-switch input:disabled + .qo-switch-track {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ---- Device Grid & Minimalist Cards ---- */
+.qo-group-title {
+  font-size: 12.5px;
   font-weight: 700;
-  color: var(--qo-secondary);
-  border-bottom: 1px dashed var(--qo-border);
-  margin-top: 4px;
+  color: var(--qo-muted);
+  letter-spacing: 0.02em;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 2px 4px;
+  margin-top: 6px;
 }
 
 .qo-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 12px;
 }
 
 .qo-card {
-  background: var(--qo-card);
+  background: var(--qo-surface);
   border: 1px solid var(--qo-border);
   border-radius: var(--qo-radius);
-  padding: 12px 14px;
+  padding: 15px 16px;
+  box-shadow: var(--qo-shadow);
   display: flex;
   flex-direction: column;
   gap: 10px;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: transform 0.12s ease, box-shadow 0.15s ease, border-color 0.15s ease;
 }
 
 .qo-card:hover {
-  border-color: var(--qo-primary);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+  border-color: rgba(2, 132, 199, 0.32);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.07);
 }
 
-.qo-card-top {
+.qo-card-head {
   display: flex;
-  justify-content: space-between;
   align-items: flex-start;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
 }
 
-.qo-card-title-wrap {
+.qo-card-title-group {
   min-width: 0;
   flex: 1;
 }
 
 .qo-card-name {
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.3;
-  word-break: break-word;
+  font-size: 15.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  color: var(--qo-text);
   display: flex;
   align-items: center;
+  gap: 8px;
+  word-break: break-word;
+}
+
+.qo-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.qo-status-dot.todo { background: var(--qo-warning); }
+.qo-status-dot.done { background: var(--qo-success); }
+
+.qo-card-meta {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--qo-muted);
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qo-area-tag {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--qo-primary-soft);
+  color: var(--qo-primary);
+}
+
+.qo-area-tag.empty {
+  background: var(--qo-surface-subtle);
+  color: var(--qo-muted);
+  font-weight: 500;
+}
+
+.qo-tags-row {
+  display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
-.qo-dot {
-  width: 9px;
-  height: 9px;
+.qo-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 550;
+  background: var(--qo-surface-subtle);
+  color: var(--qo-text);
+  border: 1px solid transparent;
+}
+
+.qo-tag-dot {
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   flex-shrink: 0;
 }
 
-.qo-dot-todo { background: var(--qo-warning); }
-.qo-dot-done { background: var(--qo-success); }
-
-.qo-card-meta {
-  margin-top: 3px;
-  font-size: 12px;
-  color: var(--qo-secondary);
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.qo-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  align-items: center;
-}
-
-.qo-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  background: rgba(127, 127, 127, 0.13);
-  color: var(--primary-text-color, #212121);
-}
-
-.qo-badge-warn {
-  background: rgba(255, 152, 0, 0.18);
-  color: var(--qo-warning);
-}
-
-.qo-badge-area {
-  background: rgba(3, 169, 244, 0.14);
-  color: var(--qo-primary);
-}
-
-.qo-label-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  border: 1px solid transparent;
-  cursor: default;
-}
-
-.qo-label-chip.selectable {
+.qo-tag-btn {
   min-height: 32px;
-  padding: 4px 11px;
-  font-size: 12px;
+  padding: 0 11px;
+  font-size: 12.5px;
   cursor: pointer;
-  background: transparent;
-  border-color: var(--qo-border);
-  color: var(--primary-text-color, #212121);
+  background: var(--qo-surface);
+  border: 1px solid var(--qo-border);
+  color: var(--qo-text);
+  font-family: inherit;
+  transition: all 0.14s ease;
 }
 
-.qo-label-chip.selectable.selected {
+.qo-tag-btn:hover { border-color: var(--qo-primary); }
+.qo-tag-btn.selected {
   color: #ffffff;
+  border-color: transparent;
 }
+.qo-tag-btn.selected .qo-tag-dot { background: #ffffff !important; }
 
-.qo-card-actions {
+.qo-card-footer {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   margin-top: auto;
-  padding-top: 6px;
+  padding-top: 8px;
   border-top: 1px solid var(--qo-border);
 }
 
-.qo-card-actions .qo-btn-edit {
-  margin-left: auto;
+.qo-card-quick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
-/* Modals & Editor Sheet */
+/* ---- Modal & Focused Editor Sheet ---- */
 .qo-backdrop {
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: rgba(0, 0, 0, 0.56);
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 12px;
+  padding: 16px;
 }
 
 .qo-sheet {
   width: 100%;
-  max-width: 820px;
-  max-height: 92vh;
-  background: var(--qo-card);
-  border-radius: 16px;
-  border: 1px solid var(--qo-border);
+  max-width: 780px;
+  max-height: 90vh;
+  background: var(--qo-surface);
+  border-radius: 18px;
+  box-shadow: var(--qo-shadow-lg);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.3);
 }
 
-.qo-sheet-sm {
-  max-width: 480px;
-}
+.qo-sheet-sm { max-width: 440px; }
 
 .qo-sheet-header {
-  padding: 14px 16px;
+  padding: 16px 20px;
   border-bottom: 1px solid var(--qo-border);
   display: flex;
-  justify-content: space-between;
   align-items: flex-start;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .qo-sheet-title {
   margin: 0;
   font-size: 17px;
   font-weight: 700;
+  line-height: 1.3;
 }
 
 .qo-sheet-sub {
-  font-size: 12px;
-  color: var(--qo-secondary);
   margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--qo-muted);
 }
 
 .qo-sheet-body {
-  padding: 14px 16px;
+  padding: 18px 20px;
   overflow-y: auto;
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 22px;
 }
 
 .qo-sheet-footer {
-  padding: 12px 16px;
+  padding: 14px 20px;
   border-top: 1px solid var(--qo-border);
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-  background: var(--qo-card);
-}
-
-.qo-section {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.qo-section-title {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--qo-primary);
-  text-transform: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1281,24 +1399,57 @@ const STYLES = `
   flex-wrap: wrap;
 }
 
+.qo-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.qo-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.qo-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.qo-section-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--qo-muted);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
 .qo-area-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 7px;
 }
 
 .qo-area-pill {
-  min-height: 38px;
-  padding: 6px 12px;
+  min-height: 36px;
+  padding: 0 13px;
   border-radius: 10px;
   border: 1px solid var(--qo-border);
-  background: var(--primary-background-color, #fafafa);
-  color: var(--primary-text-color, #212121);
-  font-size: 13px;
-  font-weight: 600;
+  background: var(--qo-surface);
+  color: var(--qo-text);
+  font-size: 13.5px;
+  font-weight: 550;
+  font-family: inherit;
   cursor: pointer;
+  transition: all 0.14s ease;
 }
 
+.qo-area-pill:hover { border-color: var(--qo-primary); }
 .qo-area-pill.selected {
   background: var(--qo-primary);
   border-color: var(--qo-primary);
@@ -1308,79 +1459,84 @@ const STYLES = `
 .qo-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 
 .qo-field-row {
   display: flex;
   gap: 8px;
-  flex-wrap: wrap;
   align-items: center;
 }
-
-.qo-field-row .qo-input {
-  flex: 1 1 200px;
-}
+.qo-field-row .qo-input { flex: 1; min-width: 0; }
 
 .qo-label {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
-  color: var(--qo-secondary);
+  color: var(--qo-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .qo-segmented {
   display: inline-flex;
-  border: 1px solid var(--qo-border);
-  border-radius: 10px;
-  overflow: hidden;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--qo-surface-subtle);
 }
 
 .qo-seg-btn {
-  min-height: 34px;
-  padding: 4px 10px;
+  min-height: 28px;
+  padding: 0 10px;
   border: none;
-  border-right: 1px solid var(--qo-border);
+  border-radius: 7px;
   background: transparent;
-  color: var(--primary-text-color, #212121);
+  color: var(--qo-muted);
   font-size: 12px;
   font-weight: 600;
+  font-family: inherit;
   cursor: pointer;
 }
 
-.qo-seg-btn:last-child { border-right: none; }
 .qo-seg-btn.active {
-  background: var(--qo-primary);
-  color: #ffffff;
+  background: var(--qo-surface);
+  color: var(--qo-text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
-.qo-lock-banner {
-  background: rgba(255, 152, 0, 0.12);
-  border: 1px solid var(--qo-warning);
+.qo-callout {
   border-radius: 10px;
-  padding: 8px 10px;
+  padding: 10px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
-  font-size: 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  background: var(--qo-warning-soft);
   color: var(--qo-warning);
-  font-weight: 600;
+  font-weight: 550;
 }
 
-.qo-entity-box {
-  border: 1px solid var(--qo-border);
+.qo-hint {
+  font-size: 12.5px;
+  color: var(--qo-muted);
+  line-height: 1.45;
+}
+
+/* ---- Entity Cards Inside Editor ---- */
+.qo-entity-card {
   border-radius: 12px;
-  padding: 10px 12px;
-  background: var(--primary-background-color, #fafafa);
+  padding: 14px;
+  background: var(--qo-surface-subtle);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
 }
 
-.qo-entity-box.is-hidden-entity {
-  opacity: 0.72;
-  border-style: dashed;
+.qo-entity-card.is-hidden {
+  opacity: 0.65;
 }
 
 .qo-entity-top {
@@ -1391,15 +1547,39 @@ const STYLES = `
   flex-wrap: wrap;
 }
 
+.qo-entity-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.qo-domain-pill {
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: var(--qo-surface);
+  color: var(--qo-text);
+}
+
+.qo-state-pill {
+  font-size: 12px;
+  color: var(--qo-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 .qo-entity-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 8px;
+  gap: 10px;
 }
 
-.qo-hint {
-  font-size: 11px;
-  color: var(--qo-secondary);
+.qo-entity-toggles {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
 }
 
 .qo-color-swatches {
@@ -1409,81 +1589,79 @@ const STYLES = `
 }
 
 .qo-swatch {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   border: 2px solid transparent;
   cursor: pointer;
+  transition: transform 0.12s ease;
 }
 
 .qo-swatch.selected {
-  border-color: var(--primary-text-color, #212121);
-  transform: scale(1.12);
+  box-shadow: 0 0 0 2px var(--qo-surface), 0 0 0 4px var(--qo-text);
+  transform: scale(1.06);
 }
 
 .qo-pre {
-  background: var(--primary-background-color, #111827);
-  border: 1px solid var(--qo-border);
-  border-radius: 10px;
-  padding: 12px;
+  background: var(--qo-surface-subtle);
+  border-radius: 12px;
+  padding: 14px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 1.55;
   overflow: auto;
-  max-height: 50vh;
+  max-height: 52vh;
   margin: 0;
   white-space: pre;
 }
 
 .qo-empty {
   text-align: center;
-  padding: 40px 16px;
-  color: var(--qo-secondary);
-  background: var(--qo-card);
-  border: 1px dashed var(--qo-border);
+  padding: 56px 20px;
+  color: var(--qo-muted);
+  font-size: 14px;
+  background: var(--qo-surface);
   border-radius: var(--qo-radius);
+  border: 1px dashed var(--qo-border);
 }
 
 .qo-toast-wrap {
   position: fixed;
-  bottom: 18px;
+  bottom: 20px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 200;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   pointer-events: none;
-  width: max-content;
-  max-width: calc(100vw - 24px);
+  max-width: calc(100vw - 28px);
 }
 
 .qo-toast {
-  background: #222;
-  color: #fff;
+  background: #111827;
+  color: #f9fafb;
   padding: 10px 16px;
-  border-radius: 10px;
+  border-radius: 12px;
   font-size: 13px;
-  font-weight: 600;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  font-weight: 550;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
 }
-
 .qo-toast.error { background: var(--qo-error); }
-.qo-toast.success { background: var(--qo-success); }
-.qo-toast.warn { background: var(--qo-warning); }
+.qo-toast.success { background: #15803d; }
+.qo-toast.warn { background: #b45309; }
 
 @media (max-width: 640px) {
-  .qo-backdrop { padding: 0; align-items: flex-end; }
-  .qo-sheet {
-    max-width: 100%;
-    max-height: 95vh;
-    border-radius: 16px 16px 0 0;
-  }
+  .qo-header-inner { padding: 8px 12px; }
+  .qo-main { padding: 12px 12px 48px; gap: 12px; }
   .qo-grid { grid-template-columns: 1fr; }
-  .qo-header { padding: 8px 10px; }
-  .qo-main { padding: 10px 10px 48px; }
-  .qo-sheet-footer { justify-content: stretch; }
-  .qo-sheet-footer .qo-btn { flex: 1 1 auto; }
+  .qo-select { max-width: 100%; flex: 1 1 140px; }
+  .qo-progress-inline { width: 100%; flex: 1 1 100%; }
+  .qo-backdrop { padding: 0; align-items: flex-end; }
+  .qo-sheet { max-width: 100%; max-height: 94vh; border-radius: 18px 18px 0 0; }
+  .qo-sheet-header, .qo-sheet-body, .qo-sheet-footer { padding-left: 14px; padding-right: 14px; }
+  .qo-footer-right { width: 100%; }
+  .qo-footer-right .qo-btn { flex: 1 1 auto; }
 }
 `;
 
@@ -1498,7 +1676,7 @@ export class QuickOnboardPanel extends HTMLElement {
     this._loadedOnce = false;
     this._loading = false;
     this._loadError = null;
-    this._lang = null; // auto-detected from hass.language, user can toggle
+    this._lang = null;
 
     // Live registries
     this._areas = [];
@@ -1506,33 +1684,34 @@ export class QuickOnboardPanel extends HTMLElement {
     this._devices = [];
     this._entities = [];
     this._configEntries = new Map();
-    this._exposedMap = {}; // entity_id -> { conversation: bool, ... }
+    this._exposedMap = {};
     this._exposeApiSupported = true;
 
     // Filter state
-    this._tab = "needs"; // needs | done | all
+    this._tab = "needs";
     this._search = "";
     this._integrationFilter = "";
     this._modelFilter = "";
     this._groupByModel = false;
     this._hideVirtual = true;
+    this._filtersOpen = false;
 
     // Live Event Catcher state
     this._liveEnabled = false;
     this._liveUnsub = null;
-    this._liveEvents = []; // [{ deviceId, entityId, fromState, toState, ts }]
+    this._liveEvents = [];
 
-    // Active hardware test timers: Map<entityId, { timerId, restoreFn }>
+    // Active hardware test timers
     this._activeTests = new Map();
 
-    // Active modals / editor
-    this._editor = null; // editor draft object
+    // Modals & editor
+    this._editor = null;
     this._showDisabledEntities = false;
     this._saving = false;
-    this._confirmDialog = null; // { title, body, okLabel, danger, onConfirm }
-    this._areaModal = null; // { name, icon, aliases, labels: Set }
-    this._labelModal = null; // { name, color, icon, description }
-    this._exportModal = null; // { scope: 'visible' | 'done' }
+    this._confirmDialog = null;
+    this._areaModal = null;
+    this._labelModal = null;
+    this._exportModal = null;
     this._toasts = [];
 
     this._boundClick = this._onClick.bind(this);
@@ -1547,9 +1726,7 @@ export class QuickOnboardPanel extends HTMLElement {
     this.shadowRoot.addEventListener("change", this._boundChange);
     window.addEventListener("keydown", this._boundKeyDown);
     this._render();
-    if (this._hass && !this._loadedOnce) {
-      this._loadAll();
-    }
+    if (this._hass && !this._loadedOnce) this._loadAll();
   }
 
   disconnectedCallback() {
@@ -1659,9 +1836,7 @@ export class QuickOnboardPanel extends HTMLElement {
 
       this._configEntries = new Map();
       if (configEntriesRes.status === "fulfilled" && Array.isArray(configEntriesRes.value)) {
-        for (const ce of configEntriesRes.value) {
-          this._configEntries.set(ce.entry_id, ce);
-        }
+        for (const ce of configEntriesRes.value) this._configEntries.set(ce.entry_id, ce);
       }
 
       if (exposeRes.status === "fulfilled" && exposeRes.value?.exposed_entities) {
@@ -1684,8 +1859,7 @@ export class QuickOnboardPanel extends HTMLElement {
   }
 
   _getDeviceConfigEntry(device) {
-    const ids = device.config_entries || [];
-    for (const id of ids) {
+    for (const id of device.config_entries || []) {
       if (this._configEntries.has(id)) return this._configEntries.get(id);
     }
     return null;
@@ -1703,7 +1877,7 @@ export class QuickOnboardPanel extends HTMLElement {
     const ce = this._getDeviceConfigEntry(device);
     if (ce) {
       return ce.title && ce.title.toLowerCase() !== ce.domain.toLowerCase()
-        ? `${ce.domain}: ${ce.title}`
+        ? ce.title
         : ce.domain;
     }
     const ents = this._getDeviceEntities(device.id);
@@ -1719,30 +1893,23 @@ export class QuickOnboardPanel extends HTMLElement {
   }
 
   _isVirtualDevice(device) {
-    if (device.entry_type === "service") return true;
-    if (device.disabled_by) return true;
+    if (device.entry_type === "service" || device.disabled_by) return true;
     const domain = this._getDeviceIntegrationDomain(device);
     if (domain && VIRTUAL_INTEGRATIONS.has(domain)) return true;
     const ents = this._getDeviceEntities(device.id);
-    const hasChildDevices = this._devices.some((d) => d.via_device_id === device.id);
-    if (ents.length === 0 && !hasChildDevices) return true;
-    return false;
+    const hasChild = this._devices.some((d) => d.via_device_id === device.id);
+    return ents.length === 0 && !hasChild;
   }
 
   _isDeviceNeedsSetup(device) {
     const displayName = (device.name_by_user || device.name || "").trim();
-    if (!device.area_id) return true;
-    if (!device.name_by_user && isGenericDeviceName(displayName)) return true;
-    if (isGenericDeviceName(displayName)) return true;
-
+    if (!device.area_id || isGenericDeviceName(displayName)) return true;
     const ents = this._getDeviceEntities(device.id).filter(
       (e) => !e.disabled_by && !e.hidden_by && !isIdentifyEntity(e)
     );
-    const hasDeviceLabel = Array.isArray(device.labels) && device.labels.length > 0;
-    const hasAnyEntityLabel = ents.some((e) => Array.isArray(e.labels) && e.labels.length > 0);
-    // If device has controllable/primary entities but zero labels on both device & entities, treat as needs setup
-    if (ents.length > 0 && !hasDeviceLabel && !hasAnyEntityLabel) return true;
-    return false;
+    const hasDevLabel = Array.isArray(device.labels) && device.labels.length > 0;
+    const hasEntLabel = ents.some((e) => Array.isArray(e.labels) && e.labels.length > 0);
+    return ents.length > 0 && !hasDevLabel && !hasEntLabel;
   }
 
   _getAreaById(areaId) {
@@ -1792,27 +1959,45 @@ export class QuickOnboardPanel extends HTMLElement {
         const aNeeds = this._isDeviceNeedsSetup(a) ? 0 : 1;
         const bNeeds = this._isDeviceNeedsSetup(b) ? 0 : 1;
         if (aNeeds !== bNeeds) return aNeeds - bNeeds;
-        const aName = (a.name_by_user || a.name || "").toLowerCase();
-        const bName = (b.name_by_user || b.name || "").toLowerCase();
-        return aName.localeCompare(bName);
+        return (a.name_by_user || a.name || "")
+          .toLowerCase()
+          .localeCompare((b.name_by_user || b.name || "").toLowerCase());
       });
   }
 
   _getDeviceQuickCaps(deviceId) {
     const ents = this._getDeviceEntities(deviceId).filter((e) => !e.disabled_by);
-    const lights = ents.filter((e) => getDomain(e.entity_id) === "light");
-    const covers = ents.filter((e) => getDomain(e.entity_id) === "cover");
-    const identifies = ents.filter((e) => isIdentifyEntity(e));
-    const switches = ents.filter((e) => getDomain(e.entity_id) === "switch" && !e.hidden_by);
-    return { lights, covers, identifies, switches, ents };
+    return {
+      lights: ents.filter((e) => getDomain(e.entity_id) === "light"),
+      covers: ents.filter((e) => getDomain(e.entity_id) === "cover"),
+      identifies: ents.filter((e) => isIdentifyEntity(e)),
+      switches: ents.filter((e) => getDomain(e.entity_id) === "switch" && !e.hidden_by),
+      ents,
+    };
+  }
+
+  _formatEntitySummary(ents) {
+    const langKey = this._lang === "en" ? "en" : "zh";
+    const names = DOMAIN_NAMES[langKey];
+    const counts = new Map();
+    for (const e of ents) {
+      if (e.hidden_by || isIdentifyEntity(e)) continue;
+      const dom = getDomain(e.entity_id);
+      counts.set(dom, (counts.get(dom) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .slice(0, 3)
+      .map(([dom, cnt]) => {
+        const label = names[dom] || dom;
+        return cnt > 1 ? `${label}×${cnt}` : label;
+      })
+      .join(" / ");
   }
 
   // -------------------- Hardware Identification & Safety --------------------
 
   async _flashLight(entityId) {
     if (!this._hass || !entityId) return;
-
-    // If already flashing this entity, restore immediately
     if (this._activeTests.has(entityId)) {
       const existing = this._activeTests.get(entityId);
       clearTimeout(existing.timerId);
@@ -1830,7 +2015,6 @@ export class QuickOnboardPanel extends HTMLElement {
     const supportsBrightness =
       Array.isArray(supportedModes) &&
       supportedModes.some((m) => m !== "onoff" && m !== "unknown");
-
     const seconds = this._flashSeconds;
 
     const restoreFn = async () => {
@@ -1844,14 +2028,11 @@ export class QuickOnboardPanel extends HTMLElement {
         } else {
           await this._hass.callService("light", "turn_off", { entity_id: entityId });
         }
-      } catch (_err) {
-        // Best-effort restore
-      }
+      } catch (_err) {}
     };
 
     try {
       if (wasOn) {
-        // Briefly blink off then back on at full brightness so user clearly spots it
         await this._hass.callService("light", "turn_off", { entity_id: entityId });
         await new Promise((r) => setTimeout(r, 550));
       }
@@ -1884,9 +2065,7 @@ export class QuickOnboardPanel extends HTMLElement {
       return;
     }
 
-    const st = this._hass.states?.[entityId];
-    const origPos = st?.attributes?.current_position;
-
+    const origPos = this._hass.states?.[entityId]?.attributes?.current_position;
     try {
       if (typeof origPos === "number") {
         const target = origPos >= 50 ? Math.max(0, origPos - 15) : Math.min(100, origPos + 15);
@@ -1953,8 +2132,7 @@ export class QuickOnboardPanel extends HTMLElement {
 
   async _executeTestSwitch(entityId) {
     if (!this._hass || !entityId) return;
-    const st = this._hass.states?.[entityId];
-    const wasOn = st?.state === "on";
+    const wasOn = this._hass.states?.[entityId]?.state === "on";
     const restoreFn = async () => {
       try {
         await this._hass.callService("switch", wasOn ? "turn_on" : "turn_off", {
@@ -1996,11 +2174,8 @@ export class QuickOnboardPanel extends HTMLElement {
   // -------------------- Live Event Catcher --------------------
 
   async _toggleLiveCatch() {
-    if (this._liveEnabled) {
-      await this._stopLiveCatch();
-    } else {
-      await this._startLiveCatch();
-    }
+    if (this._liveEnabled) await this._stopLiveCatch();
+    else await this._startLiveCatch();
     this._render();
   }
 
@@ -2008,11 +2183,10 @@ export class QuickOnboardPanel extends HTMLElement {
     if (!this._hass?.connection?.subscribeEvents) return;
     this._liveEnabled = true;
     try {
-      const unsub = await this._hass.connection.subscribeEvents(
+      this._liveUnsub = await this._hass.connection.subscribeEvents(
         (ev) => this._handleStateChanged(ev),
         "state_changed"
       );
-      this._liveUnsub = unsub;
     } catch (err) {
       this._liveEnabled = false;
       this._toast(`Live Catch error: ${err?.message || err}`, "error");
@@ -2038,27 +2212,21 @@ export class QuickOnboardPanel extends HTMLElement {
     if (!entityId || !newState) return;
 
     const domain = getDomain(entityId);
-    // Focus on interactive/triggerable domains so noisy numeric telemetry doesn't flood the banner
-    const allowedDomains = new Set(["event", "binary_sensor", "switch", "light", "cover", "button", "lock"]);
-    if (!allowedDomains.has(domain)) return;
-
-    // Ignore transitions where state string didn't change (except event entities where event_type/timestamp changes)
+    const allowed = new Set(["event", "binary_sensor", "switch", "light", "cover", "button", "lock"]);
+    if (!allowed.has(domain)) return;
     if (domain !== "event" && oldState && oldState.state === newState.state) return;
     if (newState.state === "unavailable" || newState.state === "unknown") return;
 
     const regEntity = this._entities.find((e) => e.entity_id === entityId);
     if (!regEntity?.device_id) return;
-
     const device = this._devices.find((d) => d.id === regEntity.device_id);
-    if (!device) return;
-    if (this._hideVirtual && this._isVirtualDevice(device)) return;
+    if (!device || (this._hideVirtual && this._isVirtualDevice(device))) return;
 
     const detail =
       domain === "event"
         ? newState.attributes?.event_type || newState.state
         : `${oldState?.state ?? "?"} → ${newState.state}`;
 
-    // Deduplicate same device at top, keep max 4
     this._liveEvents = [
       {
         deviceId: device.id,
@@ -2070,18 +2238,13 @@ export class QuickOnboardPanel extends HTMLElement {
       ...this._liveEvents.filter((item) => item.deviceId !== device.id),
     ].slice(0, 4);
 
-    if (!this._editor) {
-      this._render();
-    } else {
-      // Update live list banner quietly without disturbing editor inputs
-      this._renderLiveEventsOnly();
-    }
+    if (!this._editor) this._render();
+    else this._renderLiveEventsOnly();
   }
 
   _renderLiveEventsOnly() {
     const container = this.shadowRoot?.querySelector(".qo-live-list");
-    if (!container) return;
-    container.innerHTML = this._renderLiveItemsHtml();
+    if (container) container.innerHTML = this._renderLiveItemsHtml();
   }
 
   // -------------------- Device Editor --------------------
@@ -2093,7 +2256,6 @@ export class QuickOnboardPanel extends HTMLElement {
     const rawEntities = this._getDeviceEntities(device.id);
     const wasOrganized = !this._isDeviceNeedsSetup(device);
 
-    // Fetch full entity details (specifically `aliases`) in parallel via config/entity_registry/get
     const aliasMap = new Map();
     const aliasLoadedSet = new Set();
     if (this._hass) {
@@ -2114,8 +2276,8 @@ export class QuickOnboardPanel extends HTMLElement {
     const primaryEntities = rawEntities.filter((e) => isPrimaryControllable(e));
     const isSinglePrimary = primaryEntities.length === 1;
     const hasIdentify = rawEntities.some((e) => isIdentifyEntity(e));
-
     const areaObj = this._getAreaById(device.area_id);
+
     const draft = {
       deviceId: device.id,
       originalDevice: device,
@@ -2123,7 +2285,7 @@ export class QuickOnboardPanel extends HTMLElement {
       areaId: device.area_id || "",
       nameByUser: device.name_by_user || device.name || "",
       deviceLabels: new Set(device.labels || []),
-      strategy: wasOrganized ? "keep" : "smart", // smart | keep | manual
+      strategy: wasOrganized ? "keep" : "smart",
       entityIdLocked: wasOrganized,
       autoHideIdentify: hasIdentify,
       isSinglePrimary,
@@ -2135,12 +2297,8 @@ export class QuickOnboardPanel extends HTMLElement {
           ? e.aliases
           : [];
         const isExposed = Boolean(this._exposedMap?.[e.entity_id]?.conversation);
-
-        // Single-primary anti-duplicate convention: blank name inherits device name cleanly
         let initialName = e.name ?? "";
-        if (isSinglePrimary && isPrimaryControllable(e) && !e.name) {
-          initialName = "";
-        }
+        if (isSinglePrimary && isPrimaryControllable(e) && !e.name) initialName = "";
 
         return {
           origEntityId: e.entity_id,
@@ -2172,9 +2330,7 @@ export class QuickOnboardPanel extends HTMLElement {
 
     if (autoFlash) {
       const caps = this._getDeviceQuickCaps(device.id);
-      if (caps.lights[0]) {
-        this._flashLight(caps.lights[0].entity_id);
-      }
+      if (caps.lights[0]) this._flashLight(caps.lights[0].entity_id);
     }
   }
 
@@ -2185,27 +2341,20 @@ export class QuickOnboardPanel extends HTMLElement {
         ? overrideAreaName
         : this._getAreaById(draft.areaId)?.name || "";
 
-    // Build full collision set excluding this device's own original entity_ids
     const ownOrigIds = new Set(draft.entities.map((e) => e.origEntityId));
     const takenIds = new Set();
     for (const e of this._entities) {
-      if (!ownOrigIds.has(e.entity_id)) {
-        takenIds.add(e.entity_id);
-      }
+      if (!ownOrigIds.has(e.entity_id)) takenIds.add(e.entity_id);
     }
 
     for (const entDraft of draft.entities) {
       if (entDraft.disabled) continue;
       if (entDraft.isIdentify) {
-        // Keep identify button ID stable or neat without getting in the way
         takenIds.add(entDraft.origEntityId);
         continue;
       }
       const nextId = buildSmartEntityId({
-        entity: {
-          entity_id: entDraft.origEntityId,
-          original_name: entDraft.originalName,
-        },
+        entity: { entity_id: entDraft.origEntityId, original_name: entDraft.originalName },
         areaName,
         deviceName: draft.nameByUser,
         suffixName: entDraft.name,
@@ -2225,7 +2374,6 @@ export class QuickOnboardPanel extends HTMLElement {
     ent.hidden = true;
     ent.assistExpose = false;
 
-    // Auto-select protection label(s) if present in HA
     let matchedGuard = false;
     for (const lbl of this._labels) {
       const text = `${lbl.label_id} ${lbl.name}`;
@@ -2248,7 +2396,6 @@ export class QuickOnboardPanel extends HTMLElement {
     if (!this._editor || !this._hass || this._saving) return;
     const draft = this._editor;
 
-    // Snapshot candidate next devices BEFORE save mutates lists
     const currentList = this._getFilteredDevices();
     const curIdx = currentList.findIndex((d) => d.id === draft.deviceId);
     const remainingAfter = currentList.filter(
@@ -2262,7 +2409,6 @@ export class QuickOnboardPanel extends HTMLElement {
     this._render();
 
     try {
-      // Stop any active test on this device's entities cleanly before saving
       for (const ent of draft.entities) {
         if (this._activeTests.has(ent.origEntityId)) {
           const item = this._activeTests.get(ent.origEntityId);
@@ -2272,7 +2418,6 @@ export class QuickOnboardPanel extends HTMLElement {
         }
       }
 
-      // 1. Update Device Registry
       const trimmedDevName = draft.nameByUser.trim();
       await this._hass.callWS({
         type: "config/device_registry/update",
@@ -2282,7 +2427,6 @@ export class QuickOnboardPanel extends HTMLElement {
         labels: Array.from(draft.deviceLabels),
       });
 
-      // 2. Update Entity Registry + Assist Exposure
       for (const ent of draft.entities) {
         if (ent.disabled) continue;
 
@@ -2294,7 +2438,6 @@ export class QuickOnboardPanel extends HTMLElement {
           hidden_by: targetHidden ? "user" : null,
         };
 
-        // Name handling: preserve anti-duplicate blank override when has_entity_name + original_name
         const trimmedEntName = ent.name.trim();
         if (trimmedEntName) {
           payload.name = trimmedEntName;
@@ -2304,16 +2447,13 @@ export class QuickOnboardPanel extends HTMLElement {
           payload.name = null;
         }
 
-        // Aliases handling: never wipe aliases if not loaded and untouched
         if (ent.aliasesLoaded || ent.aliasesTouched) {
-          const parsedAliases = ent.aliasesText
+          payload.aliases = ent.aliasesText
             .split(/[,，\n]+/)
             .map((s) => s.trim())
             .filter(Boolean);
-          payload.aliases = parsedAliases;
         }
 
-        // Entity ID rename (only if unlocked & changed & valid)
         let finalEntityId = ent.origEntityId;
         const cleanNewId = ent.newEntityId.trim().toLowerCase();
         if (
@@ -2329,7 +2469,6 @@ export class QuickOnboardPanel extends HTMLElement {
 
         await this._hass.callWS(payload);
 
-        // 3. Assist Exposure diff (always use finalEntityId AFTER potential rename!)
         const desiredExpose = targetHidden ? false : ent.assistExpose;
         if (this._exposeApiSupported && desiredExpose !== ent.origAssistExpose) {
           try {
@@ -2339,9 +2478,7 @@ export class QuickOnboardPanel extends HTMLElement {
               entity_ids: [finalEntityId],
               should_expose: desiredExpose,
             });
-          } catch (_err) {
-            // Do not abort whole save if conversation expose fails on an older HA
-          }
+          } catch (_err) {}
         }
       }
 
@@ -2351,17 +2488,11 @@ export class QuickOnboardPanel extends HTMLElement {
       await this._loadAll();
 
       if (mode === "next") {
-        if (nextDevice) {
-          await this._openEditor(nextDevice.id, false);
-        } else {
-          this._toast(this._t.noNextDevice, "success");
-        }
+        if (nextDevice) await this._openEditor(nextDevice.id, false);
+        else this._toast(this._t.noNextDevice, "success");
       } else if (mode === "flashNext") {
-        if (nextLightDevice) {
-          await this._openEditor(nextLightDevice.id, true);
-        } else {
-          this._toast(this._t.noNextLight, "success");
-        }
+        if (nextLightDevice) await this._openEditor(nextLightDevice.id, true);
+        else this._toast(this._t.noNextLight, "success");
       }
     } catch (err) {
       this._saving = false;
@@ -2379,10 +2510,7 @@ export class QuickOnboardPanel extends HTMLElement {
       this._toast(this._t.requiredField, "warn");
       return;
     }
-    const payload = {
-      type: "config/area_registry/create",
-      name,
-    };
+    const payload = { type: "config/area_registry/create", name };
     if (this._areaModal.icon.trim()) payload.icon = this._areaModal.icon.trim();
     const aliases = this._areaModal.aliases
       .split(/[,，\n]+/)
@@ -2482,12 +2610,9 @@ export class QuickOnboardPanel extends HTMLElement {
             lines.push(`        labels: ${yamlInlineList(e.labels)}`);
           }
           if (this._exposeApiSupported) {
-            const exposed = Boolean(this._exposedMap?.[e.entity_id]?.conversation);
-            lines.push(`        assist_exposed: ${exposed}`);
+            lines.push(`        assist_exposed: ${Boolean(this._exposedMap?.[e.entity_id]?.conversation)}`);
           }
-          if (e.hidden_by) {
-            lines.push("        hidden: true");
-          }
+          if (e.hidden_by) lines.push("        hidden: true");
         }
       }
       lines.push("");
@@ -2503,7 +2628,6 @@ export class QuickOnboardPanel extends HTMLElement {
         return;
       }
     } catch (_err) {}
-    // Fallback for HTTP LAN HA URLs
     try {
       const ta = document.createElement("textarea");
       ta.value = text;
@@ -2564,6 +2688,10 @@ export class QuickOnboardPanel extends HTMLElement {
         break;
       case "toggle-lang":
         this._lang = this._lang === "en" ? "zh" : "en";
+        this._render();
+        break;
+      case "toggle-filters":
+        this._filtersOpen = !this._filtersOpen;
         this._render();
         break;
       case "refresh":
@@ -2707,9 +2835,8 @@ export class QuickOnboardPanel extends HTMLElement {
         break;
       case "editor-toggle-entity-label":
         if (this._editor) {
-          const idx = Number(el.dataset.idx);
+          const ent = this._editor.entities[Number(el.dataset.idx)];
           const lid = el.dataset.labelId;
-          const ent = this._editor.entities[idx];
           if (ent) {
             if (ent.labels.has(lid)) ent.labels.delete(lid);
             else ent.labels.add(lid);
@@ -2759,9 +2886,7 @@ export class QuickOnboardPanel extends HTMLElement {
         if (!this._editor) return;
         this._editor.entityIdLocked = false;
         this._editor.strategy = targetStrategy;
-        if (targetStrategy === "smart") {
-          this._recomputeSmartEntityIds(this._editor);
-        }
+        if (targetStrategy === "smart") this._recomputeSmartEntityIds(this._editor);
         this._render();
       },
     };
@@ -2789,8 +2914,7 @@ export class QuickOnboardPanel extends HTMLElement {
         break;
       case "editor-entity-name":
         if (this._editor) {
-          const idx = Number(el.dataset.idx);
-          const ent = this._editor.entities[idx];
+          const ent = this._editor.entities[Number(el.dataset.idx)];
           if (ent) {
             ent.name = el.value;
             if (this._editor.strategy === "smart" && !this._editor.entityIdLocked) {
@@ -2802,8 +2926,7 @@ export class QuickOnboardPanel extends HTMLElement {
         break;
       case "editor-entity-id":
         if (this._editor) {
-          const idx = Number(el.dataset.idx);
-          const ent = this._editor.entities[idx];
+          const ent = this._editor.entities[Number(el.dataset.idx)];
           if (ent) {
             ent.newEntityId = el.value;
             this._editor.strategy = "manual";
@@ -2812,8 +2935,7 @@ export class QuickOnboardPanel extends HTMLElement {
         break;
       case "editor-entity-aliases":
         if (this._editor) {
-          const idx = Number(el.dataset.idx);
-          const ent = this._editor.entities[idx];
+          const ent = this._editor.entities[Number(el.dataset.idx)];
           if (ent) {
             ent.aliasesText = el.value;
             ent.aliasesTouched = true;
@@ -2893,22 +3015,16 @@ export class QuickOnboardPanel extends HTMLElement {
 
   _syncEditorEntityIdInputs() {
     if (!this._editor || !this.shadowRoot) return;
-    const inputs = this.shadowRoot.querySelectorAll('input[data-field="editor-entity-id"]');
-    for (const inp of inputs) {
-      const idx = Number(inp.dataset.idx);
-      const ent = this._editor.entities[idx];
-      if (ent && document.activeElement !== inp) {
-        inp.value = ent.newEntityId;
-      }
+    for (const inp of this.shadowRoot.querySelectorAll('input[data-field="editor-entity-id"]')) {
+      const ent = this._editor.entities[Number(inp.dataset.idx)];
+      if (ent && document.activeElement !== inp) inp.value = ent.newEntityId;
     }
   }
 
   _patchLiveStates() {
     if (!this.shadowRoot || !this._hass?.states) return;
-    const els = this.shadowRoot.querySelectorAll("[data-live-state]");
-    for (const el of els) {
-      const eid = el.dataset.liveState;
-      const st = this._hass.states[eid];
+    for (const el of this.shadowRoot.querySelectorAll("[data-live-state]")) {
+      const st = this._hass.states[el.dataset.liveState];
       if (st) {
         const unit = st.attributes?.unit_of_measurement ? ` ${st.attributes.unit_of_measurement}` : "";
         el.textContent = `${st.state}${unit}`;
@@ -2916,16 +3032,44 @@ export class QuickOnboardPanel extends HTMLElement {
     }
   }
 
-  // -------------------- Renderers --------------------
+  // -------------------- Render Helpers --------------------
+
+  _renderToggleSwitch({ field, idx, checked, disabled, label, muted = false }) {
+    const idxAttr = idx !== undefined ? `data-idx="${idx}"` : "";
+    return `
+      <label class="qo-switch-label ${muted ? "muted" : ""}">
+        <span class="qo-switch">
+          <input type="checkbox" data-field="${escapeHtml(field)}" ${idxAttr} ${checked ? "checked" : ""} ${disabled ? "disabled" : ""} />
+          <span class="qo-switch-track"></span>
+        </span>
+        <span>${label}</span>
+      </label>`;
+  }
+
+  _renderLabelChips(selectedSet, actionName, extraAttrs = "") {
+    return this._labels
+      .map((lbl) => {
+        const sel = selectedSet.has(lbl.label_id);
+        const col = resolveColor(lbl.color);
+        const style = sel ? `background:${col};` : "";
+        return `
+          <button type="button" class="qo-tag qo-tag-btn ${sel ? "selected" : ""}" style="${style}"
+            data-action="${actionName}" ${extraAttrs} data-label-id="${escapeHtml(lbl.label_id)}">
+            <span class="qo-tag-dot" style="background:${col}"></span>
+            <span>${escapeHtml(lbl.name)}</span>
+          </button>`;
+      })
+      .join("");
+  }
 
   _renderLiveItemsHtml() {
     return this._liveEvents
       .map(
         (ev) => `
         <div class="qo-live-item">
-          <div class="qo-live-meta">
-            <strong>${escapeHtml(ev.deviceName)}</strong>
-            <span class="qo-live-sub">${escapeHtml(ev.entityId)} · ${escapeHtml(ev.detail)} · ${escapeHtml(ev.ts)}</span>
+          <div>
+            <div class="qo-live-name">${escapeHtml(ev.deviceName)}</div>
+            <div class="qo-live-sub">${escapeHtml(ev.entityId)} · ${escapeHtml(ev.detail)} · ${escapeHtml(ev.ts)}</div>
           </div>
           <button class="qo-btn qo-btn-primary qo-btn-sm" data-action="open-editor" data-device-id="${escapeHtml(ev.deviceId)}">
             ${escapeHtml(this._t.editNow)}
@@ -2941,97 +3085,76 @@ export class QuickOnboardPanel extends HTMLElement {
     const needs = this._isDeviceNeedsSetup(device);
     const area = this._getAreaById(device.area_id);
     const caps = this._getDeviceQuickCaps(device.id);
-    const integrationLabel = this._getDeviceIntegrationLabel(device);
+    const entitySummary = this._formatEntitySummary(caps.ents);
 
-    // Collect labels from device + visible entities for preview
+    const metaParts = [device.model, this._getDeviceIntegrationLabel(device), entitySummary].filter(Boolean);
+
+    // Collect up to 4 labels cleanly
     const labelIds = new Set(device.labels || []);
     for (const e of caps.ents) {
       for (const lid of e.labels || []) labelIds.add(lid);
     }
-
-    // Domain summary counts
-    const domainCounts = new Map();
-    for (const e of caps.ents) {
-      if (e.hidden_by) continue;
-      const dom = getDomain(e.entity_id);
-      domainCounts.set(dom, (domainCounts.get(dom) || 0) + 1);
-    }
-
-    const domainBadges = Array.from(domainCounts.entries())
-      .map(([dom, cnt]) => `<span class="qo-badge">${DOMAIN_ICONS[dom] || "⚙️"} ${escapeHtml(dom)} ×${cnt}</span>`)
-      .join("");
-
     const labelChips = Array.from(labelIds)
-      .slice(0, 5)
+      .slice(0, 4)
       .map((lid) => {
         const lbl = this._getLabelById(lid);
         if (!lbl) return "";
         const col = resolveColor(lbl.color);
-        return `<span class="qo-label-chip" style="background:${col}22;color:${col};border-color:${col}55">${escapeHtml(lbl.name)}</span>`;
+        return `<span class="qo-tag"><span class="qo-tag-dot" style="background:${col}"></span>${escapeHtml(lbl.name)}</span>`;
       })
       .join("");
 
-    // Quick hardware test actions
+    // Quick hardware test actions (clean tonal buttons, zero clutter)
     const quickButtons = [];
     if (caps.lights[0]) {
       const lid = caps.lights[0].entity_id;
       const active = this._activeTests.has(lid);
       quickButtons.push(
-        `<button class="qo-btn qo-btn-sm ${active ? "qo-btn-warn" : ""}" data-action="flash-light" data-entity-id="${escapeHtml(lid)}">${
+        `<button class="qo-btn qo-btn-sm ${active ? "qo-btn-warn" : "qo-btn-tonal"}" data-action="flash-light" data-entity-id="${escapeHtml(lid)}">${icon("bolt")}${
           active ? escapeHtml(t.flashing) : escapeHtml(t.flashLight(this._flashSeconds))
         }</button>`
       );
     }
     if (caps.covers[0]) {
-      const cid = caps.covers[0].entity_id;
       quickButtons.push(
-        `<button class="qo-btn qo-btn-sm" data-action="jog-cover" data-entity-id="${escapeHtml(cid)}">${escapeHtml(t.jogCover)}</button>`
+        `<button class="qo-btn qo-btn-sm qo-btn-tonal" data-action="jog-cover" data-entity-id="${escapeHtml(caps.covers[0].entity_id)}">${icon("cover")}${escapeHtml(t.jogCover)}</button>`
       );
     }
     if (caps.identifies[0]) {
-      const bid = caps.identifies[0].entity_id;
       quickButtons.push(
-        `<button class="qo-btn qo-btn-sm" data-action="press-identify" data-entity-id="${escapeHtml(bid)}">${escapeHtml(t.identify)}</button>`
+        `<button class="qo-btn qo-btn-sm" data-action="press-identify" data-entity-id="${escapeHtml(caps.identifies[0].entity_id)}">${icon("bell")}${escapeHtml(t.identify)}</button>`
       );
     }
     if (caps.switches[0] && !caps.lights[0] && !caps.covers[0]) {
-      const sid = caps.switches[0].entity_id;
       quickButtons.push(
-        `<button class="qo-btn qo-btn-sm qo-btn-warn" data-action="test-switch" data-entity-id="${escapeHtml(sid)}" data-name="${escapeHtml(displayName)}">${escapeHtml(t.testSwitch)}</button>`
+        `<button class="qo-btn qo-btn-sm qo-btn-warn" data-action="test-switch" data-entity-id="${escapeHtml(caps.switches[0].entity_id)}" data-name="${escapeHtml(displayName)}">${icon("warn")}${escapeHtml(t.testSwitch)}</button>`
       );
     }
 
     return `
-      <div class="qo-card">
-        <div class="qo-card-top">
-          <div class="qo-card-title-wrap">
+      <article class="qo-card">
+        <div class="qo-card-head" data-action="open-editor" data-device-id="${escapeHtml(device.id)}">
+          <div class="qo-card-title-group">
             <div class="qo-card-name">
-              <span class="qo-dot ${needs ? "qo-dot-todo" : "qo-dot-done"}"></span>
+              <span class="qo-status-dot ${needs ? "todo" : "done"}"></span>
               <span>${escapeHtml(displayName)}</span>
             </div>
-            <div class="qo-card-meta">
-              ${device.manufacturer ? `<span>${escapeHtml(device.manufacturer)}</span>` : ""}
-              ${device.model ? `<span>· ${escapeHtml(device.model)}</span>` : ""}
-              <span>· ${escapeHtml(integrationLabel)}</span>
-            </div>
+            <div class="qo-card-meta">${escapeHtml(metaParts.join(" · "))}</div>
           </div>
-          <span class="qo-badge ${area ? "qo-badge-area" : "qo-badge-warn"}">
+          <span class="qo-area-tag ${area ? "" : "empty"}">
             ${area ? escapeHtml(area.name) : escapeHtml(t.unassignedArea)}
           </span>
         </div>
 
-        <div class="qo-badges">
-          ${domainBadges}
-          ${labelChips}
-        </div>
+        ${labelChips ? `<div class="qo-tags-row">${labelChips}</div>` : ""}
 
-        <div class="qo-card-actions">
-          ${quickButtons.join("")}
-          <button class="qo-btn qo-btn-sm qo-btn-primary qo-btn-edit" data-action="open-editor" data-device-id="${escapeHtml(device.id)}">
-            ✏️ ${escapeHtml(t.edit)}
+        <div class="qo-card-footer">
+          <div class="qo-card-quick">${quickButtons.join("")}</div>
+          <button class="qo-btn qo-btn-sm ${needs ? "qo-btn-primary" : ""}" data-action="open-editor" data-device-id="${escapeHtml(device.id)}">
+            ${icon("edit")}${escapeHtml(t.edit)}
           </button>
         </div>
-      </div>`;
+      </article>`;
   }
 
   _renderDevicesSectionHtml(filtered) {
@@ -3041,21 +3164,18 @@ export class QuickOnboardPanel extends HTMLElement {
     if (!this._groupByModel) {
       return `<div class="qo-grid">${filtered.map((d) => this._renderDeviceCardHtml(d)).join("")}</div>`;
     }
-
-    // Group by model
     const groups = new Map();
     for (const d of filtered) {
       const key = (d.model || "").trim() || this._t.unknownModel;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(d);
     }
-
     return Array.from(groups.entries())
       .sort((a, b) => b[1].length - a[1].length)
       .map(
         ([model, list]) => `
-        <div class="qo-group-header">
-          <span>📦 ${escapeHtml(model)}</span>
+        <div class="qo-group-title">
+          <span>${escapeHtml(model)}</span>
           <span>${list.length}</span>
         </div>
         <div class="qo-grid">${list.map((d) => this._renderDeviceCardHtml(d)).join("")}</div>`
@@ -3065,8 +3185,7 @@ export class QuickOnboardPanel extends HTMLElement {
 
   _renderDeviceListOnly() {
     const slot = this.shadowRoot?.querySelector("#qo-device-list");
-    if (!slot) return;
-    slot.innerHTML = this._renderDevicesSectionHtml(this._getFilteredDevices());
+    if (slot) slot.innerHTML = this._renderDevicesSectionHtml(this._getFilteredDevices());
   }
 
   _renderEditorModalHtml() {
@@ -3075,32 +3194,27 @@ export class QuickOnboardPanel extends HTMLElement {
     const t = this._t;
     const dev = draft.originalDevice;
     const caps = this._getDeviceQuickCaps(dev.id);
-    const activeEntities = draft.entities
-      .map((ent, idx) => ({ ent, idx }))
-      .filter(({ ent }) => !ent.disabled);
-    const disabledEntities = draft.entities
-      .map((ent, idx) => ({ ent, idx }))
-      .filter(({ ent }) => ent.disabled);
+    const activeEntities = draft.entities.map((ent, idx) => ({ ent, idx })).filter(({ ent }) => !ent.disabled);
+    const disabledEntities = draft.entities.map((ent, idx) => ({ ent, idx })).filter(({ ent }) => ent.disabled);
 
-    // Quick test buttons in editor header
     const headerQuick = [];
     if (caps.lights[0]) {
       const lid = caps.lights[0].entity_id;
       const active = this._activeTests.has(lid);
       headerQuick.push(
-        `<button class="qo-btn qo-btn-sm ${active ? "qo-btn-warn" : ""}" data-action="flash-light" data-entity-id="${escapeHtml(lid)}">${
+        `<button class="qo-btn qo-btn-sm ${active ? "qo-btn-warn" : "qo-btn-tonal"}" data-action="flash-light" data-entity-id="${escapeHtml(lid)}">${icon("bolt")}${
           active ? escapeHtml(t.flashing) : escapeHtml(t.flashLight(this._flashSeconds))
         }</button>`
       );
     }
     if (caps.covers[0]) {
       headerQuick.push(
-        `<button class="qo-btn qo-btn-sm" data-action="jog-cover" data-entity-id="${escapeHtml(caps.covers[0].entity_id)}">${escapeHtml(t.jogCover)}</button>`
+        `<button class="qo-btn qo-btn-sm qo-btn-tonal" data-action="jog-cover" data-entity-id="${escapeHtml(caps.covers[0].entity_id)}">${icon("cover")}${escapeHtml(t.jogCover)}</button>`
       );
     }
     if (caps.identifies[0]) {
       headerQuick.push(
-        `<button class="qo-btn qo-btn-sm" data-action="press-identify" data-entity-id="${escapeHtml(caps.identifies[0].entity_id)}">${escapeHtml(t.identify)}</button>`
+        `<button class="qo-btn qo-btn-sm" data-action="press-identify" data-entity-id="${escapeHtml(caps.identifies[0].entity_id)}">${icon("bell")}${escapeHtml(t.identify)}</button>`
       );
     }
 
@@ -3113,93 +3227,79 @@ export class QuickOnboardPanel extends HTMLElement {
       const effectiveHidden = ent.isIdentify && draft.autoHideIdentify ? true : ent.hidden;
       const idReadonly = draft.entityIdLocked || draft.strategy === "keep" || ent.disabled;
 
-      // Inline test button per entity
-      let inlineTestBtn = "";
+      let inlineBtns = "";
       if (domain === "light") {
         const active = this._activeTests.has(ent.origEntityId);
-        inlineTestBtn = `<button class="qo-btn qo-btn-sm ${active ? "qo-btn-warn" : ""}" data-action="flash-light" data-entity-id="${escapeHtml(ent.origEntityId)}">${
+        inlineBtns = `<button class="qo-btn qo-btn-sm ${active ? "qo-btn-warn" : "qo-btn-tonal"}" data-action="flash-light" data-entity-id="${escapeHtml(ent.origEntityId)}">${icon("bolt")}${
           active ? escapeHtml(t.flashing) : escapeHtml(t.flashLight(this._flashSeconds))
         }</button>`;
       } else if (domain === "cover") {
-        inlineTestBtn = `<button class="qo-btn qo-btn-sm" data-action="jog-cover" data-entity-id="${escapeHtml(ent.origEntityId)}">${escapeHtml(t.jogCover)}</button>`;
+        inlineBtns = `<button class="qo-btn qo-btn-sm qo-btn-tonal" data-action="jog-cover" data-entity-id="${escapeHtml(ent.origEntityId)}">${icon("cover")}${escapeHtml(t.jogCover)}</button>`;
       } else if (domain === "button") {
-        inlineTestBtn = `<button class="qo-btn qo-btn-sm" data-action="press-identify" data-entity-id="${escapeHtml(ent.origEntityId)}">${escapeHtml(t.identify)}</button>`;
+        inlineBtns = `<button class="qo-btn qo-btn-sm" data-action="press-identify" data-entity-id="${escapeHtml(ent.origEntityId)}">${icon("bell")}${escapeHtml(t.identify)}</button>`;
       } else if (domain === "switch") {
-        inlineTestBtn = `
-          <button class="qo-btn qo-btn-sm qo-btn-warn" data-action="test-switch" data-entity-id="${escapeHtml(ent.origEntityId)}" data-name="${escapeHtml(ent.name || draft.nameByUser)}">${escapeHtml(t.testSwitch)}</button>
-          <button class="qo-btn qo-btn-sm qo-btn-success" data-action="editor-always-on-guard" data-idx="${idx}">${escapeHtml(t.alwaysOnGuard)}</button>
-        `;
+        inlineBtns = `
+          <button class="qo-btn qo-btn-sm qo-btn-warn" data-action="test-switch" data-entity-id="${escapeHtml(ent.origEntityId)}" data-name="${escapeHtml(ent.name || draft.nameByUser)}">${icon("warn")}${escapeHtml(t.testSwitch)}</button>
+          <button class="qo-btn qo-btn-sm qo-btn-success" data-action="editor-always-on-guard" data-idx="${idx}">${icon("shield")}${escapeHtml(t.alwaysOnGuard)}</button>`;
       }
 
-      const entityLabelsHtml = this._labels
-        .map((lbl) => {
-          const sel = ent.labels.has(lbl.label_id);
-          const col = resolveColor(lbl.color);
-          const style = sel ? `background:${col};border-color:${col};` : `border-color:${col}66;`;
-          return `<button type="button" class="qo-label-chip selectable ${sel ? "selected" : ""}" style="${style}" data-action="editor-toggle-entity-label" data-idx="${idx}" data-label-id="${escapeHtml(lbl.label_id)}">${escapeHtml(lbl.name)}</button>`;
-        })
-        .join("");
-
       return `
-        <div class="qo-entity-box ${effectiveHidden ? "is-hidden-entity" : ""}">
+        <div class="qo-entity-card ${effectiveHidden ? "is-hidden" : ""}">
           <div class="qo-entity-top">
-            <div class="qo-badges">
-              <span class="qo-badge">${DOMAIN_ICONS[domain] || "⚙️"} ${escapeHtml(domain)}</span>
-              ${liveText ? `<span class="qo-badge" data-live-state="${escapeHtml(ent.origEntityId)}">${escapeHtml(liveText)}</span>` : ""}
-              ${ent.isIdentify ? `<span class="qo-badge qo-badge-warn">Identify</span>` : ""}
+            <div class="qo-entity-title">
+              <span class="qo-domain-pill">${escapeHtml(domain)}</span>
+              ${liveText ? `<span class="qo-state-pill" data-live-state="${escapeHtml(ent.origEntityId)}">${escapeHtml(liveText)}</span>` : ""}
+              ${ent.isIdentify ? `<span class="qo-state-pill">Identify</span>` : ""}
             </div>
-            <div class="qo-badges">${inlineTestBtn}</div>
+            <div class="qo-card-quick">${inlineBtns}</div>
           </div>
 
           <div class="qo-entity-grid">
             <div class="qo-field">
               <label class="qo-label">${escapeHtml(t.entityNameLabel)}</label>
-              <input class="qo-input" type="text"
-                data-field="editor-entity-name" data-idx="${idx}"
+              <input class="qo-input" type="text" data-field="editor-entity-name" data-idx="${idx}"
                 value="${escapeHtml(ent.name)}"
                 placeholder="${escapeHtml(draft.isSinglePrimary && !ent.isIdentify ? t.entityNamePlaceholderSingle : t.entityNamePlaceholderMulti)}"
                 ${ent.disabled ? "disabled" : ""} />
             </div>
             <div class="qo-field">
-              <label class="qo-label">${idReadonly ? "🔒 " : ""}${escapeHtml(t.entityIdLabel)}</label>
-              <input class="qo-input" type="text"
-                data-field="editor-entity-id" data-idx="${idx}"
-                value="${escapeHtml(ent.newEntityId)}"
-                ${idReadonly ? "disabled" : ""} />
+              <label class="qo-label">${idReadonly ? icon("lock") : ""}${escapeHtml(t.entityIdLabel)}</label>
+              <input class="qo-input" type="text" data-field="editor-entity-id" data-idx="${idx}"
+                value="${escapeHtml(ent.newEntityId)}" ${idReadonly ? "disabled" : ""} />
             </div>
           </div>
 
           <div class="qo-field">
             <label class="qo-label">${escapeHtml(t.aliasesLabel)}</label>
-            <input class="qo-input" type="text"
-              data-field="editor-entity-aliases" data-idx="${idx}"
-              value="${escapeHtml(ent.aliasesText)}"
-              placeholder="${escapeHtml(t.aliasesPlaceholder)}"
+            <input class="qo-input" type="text" data-field="editor-entity-aliases" data-idx="${idx}"
+              value="${escapeHtml(ent.aliasesText)}" placeholder="${escapeHtml(t.aliasesPlaceholder)}"
               ${ent.disabled ? "disabled" : ""} />
           </div>
 
-          <div class="qo-filter-row">
+          <div class="qo-entity-toggles">
             ${
               this._exposeApiSupported
-                ? `<label class="qo-check-pill">
-                    <input type="checkbox" data-field="editor-entity-assist" data-idx="${idx}"
-                      ${ent.assistExpose && !effectiveHidden ? "checked" : ""}
-                      ${effectiveHidden || ent.disabled ? "disabled" : ""} />
-                    <span>${escapeHtml(t.assistExpose)}</span>
-                  </label>`
+                ? this._renderToggleSwitch({
+                    field: "editor-entity-assist",
+                    idx,
+                    checked: ent.assistExpose && !effectiveHidden,
+                    disabled: effectiveHidden || ent.disabled,
+                    label: escapeHtml(t.assistExpose),
+                  })
                 : ""
             }
-            <label class="qo-check-pill">
-              <input type="checkbox" data-field="editor-entity-hidden" data-idx="${idx}"
-                ${effectiveHidden ? "checked" : ""}
-                ${(ent.isIdentify && draft.autoHideIdentify) || ent.disabled ? "disabled" : ""} />
-              <span>${escapeHtml(t.hiddenToggle)}</span>
-            </label>
+            ${this._renderToggleSwitch({
+              field: "editor-entity-hidden",
+              idx,
+              checked: effectiveHidden,
+              disabled: (ent.isIdentify && draft.autoHideIdentify) || ent.disabled,
+              label: escapeHtml(t.hiddenToggle),
+            })}
           </div>
 
           ${
             this._labels.length > 0
-              ? `<div class="qo-badges">${entityLabelsHtml}</div>`
+              ? `<div class="qo-tags-row">${this._renderLabelChips(ent.labels, "editor-toggle-entity-label", `data-idx="${idx}"`)}</div>`
               : ""
           }
         </div>`;
@@ -3220,18 +3320,17 @@ export class QuickOnboardPanel extends HTMLElement {
                 ${escapeHtml([dev.manufacturer, dev.model, this._getDeviceIntegrationLabel(dev)].filter(Boolean).join(" · "))}
               </div>
             </div>
-            <div class="qo-badges">
+            <div class="qo-card-quick">
               ${headerQuick.join("")}
-              <button class="qo-btn qo-btn-sm" data-action="close-editor" aria-label="Close">✕</button>
+              <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-editor" aria-label="Close">${icon("close")}</button>
             </div>
           </div>
 
           <div class="qo-sheet-body">
-            <!-- Section 1: Area -->
             <div class="qo-section">
-              <div class="qo-section-title">
-                <span>${escapeHtml(t.editorRoom)}</span>
-                <button class="qo-btn qo-btn-sm" data-action="open-area-modal">${escapeHtml(t.newArea)}</button>
+              <div class="qo-section-head">
+                <span class="qo-section-title">${escapeHtml(t.editorRoom)}</span>
+                <button type="button" class="qo-btn qo-btn-ghost qo-btn-sm" data-action="open-area-modal">${icon("plus")}${escapeHtml(t.newArea)}</button>
               </div>
               <div class="qo-area-grid">
                 <button type="button" class="qo-area-pill ${draft.areaId === "" ? "selected" : ""}" data-action="editor-pick-area" data-area-id="">
@@ -3246,18 +3345,16 @@ export class QuickOnboardPanel extends HTMLElement {
               </div>
             </div>
 
-            <!-- Section 2: Device Name & Labels -->
             <div class="qo-section">
-              <div class="qo-section-title">
-                <span>${escapeHtml(t.editorDevice)}</span>
-                <button class="qo-btn qo-btn-sm" data-action="open-label-modal">${escapeHtml(t.newLabel)}</button>
+              <div class="qo-section-head">
+                <span class="qo-section-title">${escapeHtml(t.editorDevice)}</span>
+                <button type="button" class="qo-btn qo-btn-ghost qo-btn-sm" data-action="open-label-modal">${icon("plus")}${escapeHtml(t.newLabel)}</button>
               </div>
               <div class="qo-field">
                 <label class="qo-label">${escapeHtml(t.deviceNameLabel)}</label>
                 <div class="qo-field-row">
                   <input class="qo-input" type="text" data-field="editor-device-name"
-                    value="${escapeHtml(draft.nameByUser)}"
-                    placeholder="${escapeHtml(t.deviceNamePlaceholder)}" />
+                    value="${escapeHtml(draft.nameByUser)}" placeholder="${escapeHtml(t.deviceNamePlaceholder)}" />
                   ${
                     draft.areaId
                       ? `<button type="button" class="qo-btn qo-btn-sm" data-action="editor-prepend-area">${escapeHtml(t.prependAreaBtn)}</button>`
@@ -3269,26 +3366,16 @@ export class QuickOnboardPanel extends HTMLElement {
                 this._labels.length > 0
                   ? `<div class="qo-field">
                       <label class="qo-label">${escapeHtml(t.deviceLabelsLabel)}</label>
-                      <div class="qo-badges">
-                        ${this._labels
-                          .map((lbl) => {
-                            const sel = draft.deviceLabels.has(lbl.label_id);
-                            const col = resolveColor(lbl.color);
-                            const style = sel ? `background:${col};border-color:${col};` : `border-color:${col}66;`;
-                            return `<button type="button" class="qo-label-chip selectable ${sel ? "selected" : ""}" style="${style}" data-action="editor-toggle-device-label" data-label-id="${escapeHtml(lbl.label_id)}">${escapeHtml(lbl.name)}</button>`;
-                          })
-                          .join("")}
-                      </div>
+                      <div class="qo-tags-row">${this._renderLabelChips(draft.deviceLabels, "editor-toggle-device-label")}</div>
                     </div>`
                   : ""
               }
             </div>
 
-            <!-- Section 3: Entities -->
             <div class="qo-section">
-              <div class="qo-section-title">
-                <span>${escapeHtml(t.editorEntities)}</span>
-                <div class="qo-segmented" title="${escapeHtml(t.strategyLabel)}">
+              <div class="qo-section-head">
+                <span class="qo-section-title">${escapeHtml(t.editorEntities)}</span>
+                <div class="qo-segmented">
                   <button type="button" class="qo-seg-btn ${draft.strategy === "smart" ? "active" : ""}" data-action="editor-set-strategy" data-strategy="smart">${escapeHtml(t.strategySmart)}</button>
                   <button type="button" class="qo-seg-btn ${draft.strategy === "keep" ? "active" : ""}" data-action="editor-set-strategy" data-strategy="keep">${escapeHtml(t.strategyKeep)}</button>
                   <button type="button" class="qo-seg-btn ${draft.strategy === "manual" ? "active" : ""}" data-action="editor-set-strategy" data-strategy="manual">${escapeHtml(t.strategyManual)}</button>
@@ -3297,21 +3384,22 @@ export class QuickOnboardPanel extends HTMLElement {
 
               ${
                 draft.entityIdLocked
-                  ? `<div class="qo-lock-banner">
-                      <span>🔒 ${escapeHtml(t.lockedBanner)}</span>
-                      <button type="button" class="qo-btn qo-btn-sm qo-btn-warn" data-action="editor-unlock-ids">${escapeHtml(t.unlockBtn)}</button>
+                  ? `<div class="qo-callout">
+                      <span>${escapeHtml(t.lockedBanner)}</span>
+                      <button type="button" class="qo-btn qo-btn-sm qo-btn-warn" data-action="editor-unlock-ids">${icon("unlock")}${escapeHtml(t.unlockBtn)}</button>
                     </div>`
                   : ""
               }
 
-              ${draft.isSinglePrimary ? `<div class="qo-hint">💡 ${escapeHtml(t.singlePrimaryHint)}</div>` : ""}
+              ${draft.isSinglePrimary ? `<div class="qo-hint">${escapeHtml(t.singlePrimaryHint)}</div>` : ""}
 
               ${
                 draft.entities.some((e) => e.isIdentify)
-                  ? `<label class="qo-check-pill">
-                      <input type="checkbox" data-field="editor-auto-hide-identify" ${draft.autoHideIdentify ? "checked" : ""} />
-                      <span>${escapeHtml(t.autoHideIdentify)}</span>
-                    </label>`
+                  ? this._renderToggleSwitch({
+                      field: "editor-auto-hide-identify",
+                      checked: draft.autoHideIdentify,
+                      label: escapeHtml(t.autoHideIdentify),
+                    })
                   : ""
               }
 
@@ -3319,9 +3407,11 @@ export class QuickOnboardPanel extends HTMLElement {
 
               ${
                 disabledEntities.length > 0
-                  ? `<button type="button" class="qo-btn qo-btn-sm" data-action="toggle-disabled-entities">
-                      ${escapeHtml(this._showDisabledEntities ? t.hideDisabled : t.showDisabled(disabledEntities.length))}
-                    </button>
+                  ? `<div>
+                      <button type="button" class="qo-btn qo-btn-ghost qo-btn-sm" data-action="toggle-disabled-entities">
+                        ${escapeHtml(this._showDisabledEntities ? t.hideDisabled : t.showDisabled(disabledEntities.length))}
+                      </button>
+                    </div>
                     ${this._showDisabledEntities ? disabledEntities.map(renderEntityRow).join("") : ""}`
                   : ""
               }
@@ -3329,22 +3419,24 @@ export class QuickOnboardPanel extends HTMLElement {
           </div>
 
           <div class="qo-sheet-footer">
-            <button type="button" class="qo-btn" data-action="close-editor" ${this._saving ? "disabled" : ""}>
+            <button type="button" class="qo-btn qo-btn-ghost" data-action="close-editor" ${this._saving ? "disabled" : ""}>
               ${escapeHtml(t.cancel)}
             </button>
-            <button type="button" class="qo-btn qo-btn-primary" data-action="save-close" ${this._saving ? "disabled" : ""}>
-              ${escapeHtml(this._saving ? t.saving : t.save)}
-            </button>
-            <button type="button" class="qo-btn qo-btn-success" data-action="save-next" ${this._saving ? "disabled" : ""}>
-              ${escapeHtml(t.saveNext)}
-            </button>
-            ${
-              hasNextLight
-                ? `<button type="button" class="qo-btn qo-btn-warn" data-action="save-flash-next" ${this._saving ? "disabled" : ""}>
-                    ${escapeHtml(t.saveFlashNext)}
-                  </button>`
-                : ""
-            }
+            <div class="qo-footer-right">
+              <button type="button" class="qo-btn" data-action="save-close" ${this._saving ? "disabled" : ""}>
+                ${escapeHtml(this._saving ? t.saving : t.save)}
+              </button>
+              <button type="button" class="qo-btn qo-btn-primary" data-action="save-next" ${this._saving ? "disabled" : ""}>
+                ${escapeHtml(t.saveNext)}
+              </button>
+              ${
+                hasNextLight
+                  ? `<button type="button" class="qo-btn qo-btn-warn" data-action="save-flash-next" ${this._saving ? "disabled" : ""}>
+                      ${icon("bolt")}${escapeHtml(t.saveFlashNext)}
+                    </button>`
+                  : ""
+              }
+            </div>
           </div>
         </div>
       </div>`;
@@ -3358,7 +3450,7 @@ export class QuickOnboardPanel extends HTMLElement {
         <div class="qo-sheet qo-sheet-sm" role="dialog" aria-modal="true">
           <div class="qo-sheet-header">
             <h3 class="qo-sheet-title">${escapeHtml(t.createAreaTitle)}</h3>
-            <button class="qo-btn qo-btn-sm" data-action="close-area-modal">✕</button>
+            <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-area-modal">${icon("close")}</button>
           </div>
           <div class="qo-sheet-body">
             <div class="qo-field">
@@ -3377,22 +3469,13 @@ export class QuickOnboardPanel extends HTMLElement {
               this._labels.length > 0
                 ? `<div class="qo-field">
                     <label class="qo-label">${escapeHtml(t.areaLabelsLabel)}</label>
-                    <div class="qo-badges">
-                      ${this._labels
-                        .map((lbl) => {
-                          const sel = this._areaModal.labels.has(lbl.label_id);
-                          const col = resolveColor(lbl.color);
-                          const style = sel ? `background:${col};border-color:${col};` : `border-color:${col}66;`;
-                          return `<button type="button" class="qo-label-chip selectable ${sel ? "selected" : ""}" style="${style}" data-action="toggle-area-modal-label" data-label-id="${escapeHtml(lbl.label_id)}">${escapeHtml(lbl.name)}</button>`;
-                        })
-                        .join("")}
-                    </div>
+                    <div class="qo-tags-row">${this._renderLabelChips(this._areaModal.labels, "toggle-area-modal-label")}</div>
                   </div>`
                 : ""
             }
           </div>
           <div class="qo-sheet-footer">
-            <button class="qo-btn" data-action="close-area-modal">${escapeHtml(t.cancel)}</button>
+            <button class="qo-btn qo-btn-ghost" data-action="close-area-modal">${escapeHtml(t.cancel)}</button>
             <button class="qo-btn qo-btn-primary" data-action="submit-area">${escapeHtml(t.createBtn)}</button>
           </div>
         </div>
@@ -3407,7 +3490,7 @@ export class QuickOnboardPanel extends HTMLElement {
         <div class="qo-sheet qo-sheet-sm" role="dialog" aria-modal="true">
           <div class="qo-sheet-header">
             <h3 class="qo-sheet-title">${escapeHtml(t.createLabelTitle)}</h3>
-            <button class="qo-btn qo-btn-sm" data-action="close-label-modal">✕</button>
+            <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-label-modal">${icon("close")}</button>
           </div>
           <div class="qo-sheet-body">
             <div class="qo-field">
@@ -3433,7 +3516,7 @@ export class QuickOnboardPanel extends HTMLElement {
             </div>
           </div>
           <div class="qo-sheet-footer">
-            <button class="qo-btn" data-action="close-label-modal">${escapeHtml(t.cancel)}</button>
+            <button class="qo-btn qo-btn-ghost" data-action="close-label-modal">${escapeHtml(t.cancel)}</button>
             <button class="qo-btn qo-btn-primary" data-action="submit-label">${escapeHtml(t.createBtn)}</button>
           </div>
         </div>
@@ -3450,19 +3533,23 @@ export class QuickOnboardPanel extends HTMLElement {
         <div class="qo-sheet" role="dialog" aria-modal="true">
           <div class="qo-sheet-header">
             <h3 class="qo-sheet-title">${escapeHtml(t.exportTitle)}</h3>
-            <button class="qo-btn qo-btn-sm" data-action="close-export">✕</button>
+            <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-export">${icon("close")}</button>
           </div>
           <div class="qo-sheet-body">
-            <div class="qo-tabs">
-              <button class="qo-tab ${scope === "visible" ? "active" : ""}" data-action="set-export-scope" data-scope="visible">${escapeHtml(t.exportScopeAll)}</button>
-              <button class="qo-tab ${scope === "done" ? "active" : ""}" data-action="set-export-scope" data-scope="done">${escapeHtml(t.exportScopeDone)}</button>
+            <div>
+              <div class="qo-tabs">
+                <button class="qo-tab ${scope === "visible" ? "active" : ""}" data-action="set-export-scope" data-scope="visible">${escapeHtml(t.exportScopeAll)}</button>
+                <button class="qo-tab ${scope === "done" ? "active" : ""}" data-action="set-export-scope" data-scope="done">${escapeHtml(t.exportScopeDone)}</button>
+              </div>
             </div>
             <pre class="qo-pre">${escapeHtml(yamlText)}</pre>
           </div>
           <div class="qo-sheet-footer">
-            <button class="qo-btn" data-action="close-export">${escapeHtml(t.cancel)}</button>
-            <button class="qo-btn qo-btn-primary" data-action="copy-yaml">${escapeHtml(t.copyYaml)}</button>
-            <button class="qo-btn qo-btn-success" data-action="download-yaml">${escapeHtml(t.downloadYaml)}</button>
+            <button class="qo-btn qo-btn-ghost" data-action="close-export">${escapeHtml(t.cancel)}</button>
+            <div class="qo-footer-right">
+              <button class="qo-btn" data-action="copy-yaml">${icon("copy")}${escapeHtml(t.copyYaml)}</button>
+              <button class="qo-btn qo-btn-primary" data-action="download-yaml">${icon("download")}${escapeHtml(t.downloadYaml)}</button>
+            </div>
           </div>
         </div>
       </div>`;
@@ -3477,11 +3564,11 @@ export class QuickOnboardPanel extends HTMLElement {
           <div class="qo-sheet-header">
             <h3 class="qo-sheet-title">${escapeHtml(c.title)}</h3>
           </div>
-          <div class="qo-sheet-body" style="white-space:pre-line;font-size:14px;line-height:1.55;">
+          <div class="qo-sheet-body" style="white-space:pre-line;font-size:14px;line-height:1.6;">
             ${escapeHtml(c.body)}
           </div>
           <div class="qo-sheet-footer">
-            <button class="qo-btn" data-action="confirm-cancel">${escapeHtml(this._t.cancel)}</button>
+            <button class="qo-btn qo-btn-ghost" data-action="confirm-cancel">${escapeHtml(this._t.cancel)}</button>
             <button class="qo-btn ${c.danger ? "qo-btn-danger" : "qo-btn-primary"}" data-action="confirm-ok">${escapeHtml(c.okLabel)}</button>
           </div>
         </div>
@@ -3497,7 +3584,6 @@ export class QuickOnboardPanel extends HTMLElement {
     const pct = scoped.length > 0 ? Math.round((doneCount / scoped.length) * 100) : 0;
     const filtered = this._getFilteredDevices();
 
-    // Build integration dropdown options from scoped devices
     const integrationCounts = new Map();
     const integrationLabels = new Map();
     const modelCounts = new Map();
@@ -3505,120 +3591,152 @@ export class QuickOnboardPanel extends HTMLElement {
       const ik = this._getDeviceIntegrationKey(d);
       integrationCounts.set(ik, (integrationCounts.get(ik) || 0) + 1);
       if (!integrationLabels.has(ik)) integrationLabels.set(ik, this._getDeviceIntegrationLabel(d));
-
       const mk = (d.model || "").trim() || "__UNKNOWN__";
       modelCounts.set(mk, (modelCounts.get(mk) || 0) + 1);
     }
 
     const panelTitle = this._panel?.config?.sidebar_title || t.appTitle;
+    const showFilterRow = !this._narrow || this._filtersOpen;
+    const activeFilterCount =
+      (this._integrationFilter ? 1 : 0) +
+      (this._modelFilter ? 1 : 0) +
+      (this._groupByModel ? 1 : 0) +
+      (!this._hideVirtual ? 1 : 0);
 
     this.shadowRoot.innerHTML = `
       <style>${STYLES}</style>
       <div class="qo-shell">
         <header class="qo-header">
-          <div class="qo-header-left">
-            ${this._narrow ? `<button class="qo-menu-btn" data-action="toggle-menu" aria-label="Menu">☰</button>` : ""}
-            <div class="qo-title-wrap">
-              <div class="qo-title-row">
-                <h1 class="qo-title">⚡ ${escapeHtml(panelTitle)}</h1>
-                <span class="qo-ver">v${PANEL_VERSION}</span>
-              </div>
-              <div class="qo-subtitle">${escapeHtml(t.subtitle)}</div>
+          <div class="qo-header-inner">
+            <div class="qo-header-left">
+              ${this._narrow ? `<button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="toggle-menu" aria-label="Menu">${icon("menu")}</button>` : ""}
+              <span class="qo-brand-icon">${icon("bolt")}</span>
+              <h1 class="qo-title">${escapeHtml(panelTitle)}</h1>
             </div>
-          </div>
-          <div class="qo-header-actions">
-            <button class="qo-btn ${this._liveEnabled ? "qo-btn-live-on" : ""}" data-action="toggle-live">
-              ${this._liveEnabled ? `<span class="qo-pulse"></span>` : "📡"}
-              ${escapeHtml(this._liveEnabled ? t.liveListening : t.liveListen)}
-            </button>
-            <button class="qo-btn" data-action="open-area-modal">${escapeHtml(t.newArea)}</button>
-            <button class="qo-btn" data-action="open-label-modal">${escapeHtml(t.newLabel)}</button>
-            <button class="qo-btn" data-action="open-export">⬇ ${escapeHtml(t.exportYaml)}</button>
-            <button class="qo-btn" data-action="refresh" title="${escapeHtml(t.refresh)}">↻</button>
-            <button class="qo-btn" data-action="toggle-lang">${this._lang === "en" ? "中文" : "EN"}</button>
+            <div class="qo-header-actions">
+              <button class="qo-btn ${this._liveEnabled ? "qo-btn-live-on" : ""}" data-action="toggle-live">
+                ${this._liveEnabled ? `<span class="qo-pulse"></span>` : icon("radio")}
+                <span>${escapeHtml(this._liveEnabled ? t.liveListening : t.liveListen)}</span>
+              </button>
+              <button class="qo-btn qo-btn-ghost" data-action="open-area-modal" title="${escapeHtml(t.newArea)}">
+                ${icon("room")}${this._narrow ? "" : `<span>${escapeHtml(t.newArea)}</span>`}
+              </button>
+              <button class="qo-btn qo-btn-ghost" data-action="open-label-modal" title="${escapeHtml(t.newLabel)}">
+                ${icon("tag")}${this._narrow ? "" : `<span>${escapeHtml(t.newLabel)}</span>`}
+              </button>
+              <button class="qo-btn qo-btn-ghost" data-action="open-export" title="${escapeHtml(t.exportYaml)}">
+                ${icon("download")}${this._narrow ? "" : `<span>${escapeHtml(t.exportYaml)}</span>`}
+              </button>
+              <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="refresh" title="${escapeHtml(t.refresh)}">
+                ${icon("refresh")}
+              </button>
+              <button class="qo-btn qo-btn-ghost qo-btn-sm" data-action="toggle-lang">
+                ${this._lang === "en" ? "中文" : "EN"}
+              </button>
+            </div>
           </div>
         </header>
 
         <main class="qo-main">
           ${
             this._activeTests.size > 0
-              ? `<div class="qo-flash-banner">
-                  <span>⚡ ${escapeHtml(t.activeFlashBanner(this._activeTests.size))}</span>
+              ? `<div class="qo-banner qo-banner-warn">
+                  <span>${escapeHtml(t.activeFlashBanner(this._activeTests.size))}</span>
                   <button class="qo-btn qo-btn-sm qo-btn-warn" data-action="restore-all">${escapeHtml(t.restoreAll)}</button>
                 </div>`
               : ""
           }
 
-          <section class="qo-progress-card">
-            <div class="qo-progress-row">
-              <span>${escapeHtml(t.progressText(doneCount, scoped.length, needsCount))}</span>
-              <span>${pct}%</span>
-            </div>
-            <div class="qo-progress-bar">
-              <div class="qo-progress-fill" style="width:${pct}%"></div>
-            </div>
-          </section>
-
           ${
             this._liveEnabled
-              ? `<section class="qo-live-panel">
-                  <div class="qo-live-header">
-                    <span>📡 ${escapeHtml(t.liveHint)}</span>
-                    ${this._liveEvents.length > 0 ? `<button class="qo-btn qo-btn-sm" data-action="clear-live">${escapeHtml(t.clearLive)}</button>` : ""}
+              ? `<section class="qo-banner qo-banner-live">
+                  <div class="qo-live-top">
+                    <span>${escapeHtml(t.liveHint)}</span>
+                    ${this._liveEvents.length > 0 ? `<button class="qo-btn qo-btn-sm qo-btn-ghost" data-action="clear-live">${escapeHtml(t.clearLive)}</button>` : ""}
                   </div>
-                  <div class="qo-live-list">${this._renderLiveItemsHtml()}</div>
+                  ${this._liveEvents.length > 0 ? `<div class="qo-live-list">${this._renderLiveItemsHtml()}</div>` : ""}
                 </section>`
               : ""
           }
 
-          <section class="qo-filters">
-            <div class="qo-tabs">
-              <button class="qo-tab ${this._tab === "needs" ? "active" : ""}" data-action="set-tab" data-tab="needs">
-                ${escapeHtml(t.tabNeeds)} (${needsCount})
-              </button>
-              <button class="qo-tab ${this._tab === "done" ? "active" : ""}" data-action="set-tab" data-tab="done">
-                ${escapeHtml(t.tabDone)} (${doneCount})
-              </button>
-              <button class="qo-tab ${this._tab === "all" ? "active" : ""}" data-action="set-tab" data-tab="all">
-                ${escapeHtml(t.tabAll)} (${scoped.length})
-              </button>
+          <section class="qo-controls">
+            <div class="qo-overview-row">
+              <div class="qo-tabs" role="tablist">
+                <button class="qo-tab ${this._tab === "needs" ? "active" : ""}" data-action="set-tab" data-tab="needs">
+                  ${escapeHtml(t.tabNeeds)} <span class="qo-tab-num">${needsCount}</span>
+                </button>
+                <button class="qo-tab ${this._tab === "done" ? "active" : ""}" data-action="set-tab" data-tab="done">
+                  ${escapeHtml(t.tabDone)} <span class="qo-tab-num">${doneCount}</span>
+                </button>
+                <button class="qo-tab ${this._tab === "all" ? "active" : ""}" data-action="set-tab" data-tab="all">
+                  ${escapeHtml(t.tabAll)} <span class="qo-tab-num">${scoped.length}</span>
+                </button>
+              </div>
+
+              <div class="qo-progress-inline" title="${escapeHtml(t.progressLabel(doneCount, scoped.length, needsCount))}">
+                <span class="qo-progress-text">${escapeHtml(t.progressLabel(doneCount, scoped.length, needsCount))}</span>
+                <div class="qo-progress-track">
+                  <div class="qo-progress-fill" style="width:${pct}%"></div>
+                </div>
+              </div>
             </div>
-            <div class="qo-filter-row">
-              <input class="qo-input qo-search" type="search" data-field="search"
-                value="${escapeHtml(this._search)}"
-                placeholder="🔍 ${escapeHtml(t.searchPlaceholder)}" />
 
-              <select class="qo-select" data-field="integration-filter">
-                <option value="">${escapeHtml(t.allIntegrations)}</option>
-                ${Array.from(integrationCounts.entries())
-                  .sort((a, b) => b[1] - a[1])
-                  .map(
-                    ([key, cnt]) =>
-                      `<option value="${escapeHtml(key)}" ${this._integrationFilter === key ? "selected" : ""}>${escapeHtml(integrationLabels.get(key))} (${cnt})</option>`
-                  )
-                  .join("")}
-              </select>
+            <div class="qo-toolbar-row">
+              <div class="qo-search-wrap">
+                ${icon("search")}
+                <input class="qo-input qo-search-input" type="search" data-field="search"
+                  value="${escapeHtml(this._search)}"
+                  placeholder="${escapeHtml(t.searchPlaceholder)}" />
+              </div>
 
-              <select class="qo-select" data-field="model-filter">
-                <option value="">${escapeHtml(t.allModels)}</option>
-                ${Array.from(modelCounts.entries())
-                  .sort((a, b) => b[1] - a[1])
-                  .map(
-                    ([key, cnt]) =>
-                      `<option value="${escapeHtml(key)}" ${this._modelFilter === key ? "selected" : ""}>${escapeHtml(key === "__UNKNOWN__" ? t.unknownModel : key)} (${cnt})</option>`
-                  )
-                  .join("")}
-              </select>
+              ${
+                this._narrow
+                  ? `<button class="qo-btn ${activeFilterCount > 0 ? "qo-btn-tonal" : ""}" data-action="toggle-filters">
+                      ${icon("sliders")}${escapeHtml(t.filtersBtn)}${activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
+                    </button>`
+                  : ""
+              }
 
-              <label class="qo-check-pill">
-                <input type="checkbox" data-field="group-by-model" ${this._groupByModel ? "checked" : ""} />
-                <span>${escapeHtml(t.groupByModel)}</span>
-              </label>
+              ${
+                showFilterRow
+                  ? `<select class="qo-select" data-field="integration-filter">
+                      <option value="">${escapeHtml(t.allIntegrations)}</option>
+                      ${Array.from(integrationCounts.entries())
+                        .sort((a, b) => b[1] - a[1])
+                        .map(
+                          ([key, cnt]) =>
+                            `<option value="${escapeHtml(key)}" ${this._integrationFilter === key ? "selected" : ""}>${escapeHtml(integrationLabels.get(key))} (${cnt})</option>`
+                        )
+                        .join("")}
+                    </select>
 
-              <label class="qo-check-pill">
-                <input type="checkbox" data-field="hide-virtual" ${this._hideVirtual ? "checked" : ""} />
-                <span>${escapeHtml(t.hideVirtual)}</span>
-              </label>
+                    <select class="qo-select" data-field="model-filter">
+                      <option value="">${escapeHtml(t.allModels)}</option>
+                      ${Array.from(modelCounts.entries())
+                        .sort((a, b) => b[1] - a[1])
+                        .map(
+                          ([key, cnt]) =>
+                            `<option value="${escapeHtml(key)}" ${this._modelFilter === key ? "selected" : ""}>${escapeHtml(key === "__UNKNOWN__" ? t.unknownModel : key)} (${cnt})</option>`
+                        )
+                        .join("")}
+                    </select>
+
+                    <div class="qo-filter-extras">
+                      ${this._renderToggleSwitch({
+                        field: "group-by-model",
+                        checked: this._groupByModel,
+                        label: escapeHtml(t.groupByModel),
+                        muted: true,
+                      })}
+                      ${this._renderToggleSwitch({
+                        field: "hide-virtual",
+                        checked: this._hideVirtual,
+                        label: escapeHtml(t.hideVirtual),
+                        muted: true,
+                      })}
+                    </div>`
+                  : ""
+              }
             </div>
           </section>
 
@@ -3627,7 +3745,7 @@ export class QuickOnboardPanel extends HTMLElement {
               this._loading
                 ? `<div class="qo-empty">${escapeHtml(t.loading)}</div>`
                 : this._loadError
-                ? `<div class="qo-empty">⚠️ ${escapeHtml(t.loadError)}: ${escapeHtml(this._loadError)}</div>`
+                ? `<div class="qo-empty">${escapeHtml(t.loadError)}: ${escapeHtml(this._loadError)}</div>`
                 : this._renderDevicesSectionHtml(filtered)
             }
           </section>
