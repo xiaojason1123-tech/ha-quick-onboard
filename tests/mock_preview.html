@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Quick Onboard v0.2.2 — Standalone Interactive Preview</title>
+  <title>Quick Onboard v0.2.3 — Standalone Interactive Preview</title>
   <style>
     :root {
       --primary-background-color: #f4f6f9;
@@ -108,7 +108,7 @@
 </head>
 <body>
   <div class="sim-bar">
-    <strong>Quick Onboard v0.2.2 本地仿真预览</strong>
+    <strong>Quick Onboard v0.2.3 本地仿真预览</strong>
     <button class="sim-btn" id="btn-theme">🌙 切换暗色</button>
     <button class="sim-btn" id="btn-mobile">📱 手机视图 (410px)</button>
     <button class="sim-btn" id="btn-fire-btn">🎛️ 模拟按下无线开关</button>
@@ -159,6 +159,7 @@
       ],
       configEntries: [
         { entry_id: "ce_hk_hub1", domain: "homekit_controller", title: "Demo-Hub-M2" },
+        { entry_id: "ce_matter", domain: "matter", title: "Matter" },
         { entry_id: "ce_z2m", domain: "mqtt", title: "Zigbee2MQTT" },
         { entry_id: "ce_backup", domain: "backup", title: "Backup" },
       ],
@@ -212,6 +213,10 @@
           manufacturer: "DemoSwitch", model: "SP-EUC01", config_entries: ["ce_z2m"], entry_type: null, disabled_by: null,
         },
         {
+          id: "dev_matter_panel", name: "Smart Panel S1 Plus", name_by_user: "客厅多键智能面板", area_id: "living_room", labels: [],
+          manufacturer: "DemoMatter", model: "Panel S1 Plus", config_entries: ["ce_matter"], entry_type: null, disabled_by: null,
+        },
+        {
           id: "dev_virtual_sys", name: "System Backup Service", name_by_user: null, area_id: null, labels: [],
           manufacturer: "Home Assistant", model: "Virtual", config_entries: ["ce_backup"], entry_type: "service", disabled_by: null,
         },
@@ -254,6 +259,14 @@
 
         { entity_id: "switch.living_room_dispenser_plug", device_id: "dev_audit_offline", name: "", original_name: "Plug", has_entity_name: true, platform: "mqtt", labels: ["always_on_guard"], aliases: [], hidden_by: null, disabled_by: null },
 
+        { entity_id: "button.living_room_panel_3", device_id: "dev_matter_panel", name: null, original_name: "确认 (3)", original_device_class: "identify", entity_category: "diagnostic", has_entity_name: true, platform: "matter", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "light.living_room_panel_light_3", device_id: "dev_matter_panel", name: null, original_name: "灯光 (3)", has_entity_name: true, platform: "matter", labels: ["main_lighting"], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "button.living_room_panel_4", device_id: "dev_matter_panel", name: null, original_name: "确认 (4)", original_device_class: "identify", entity_category: "diagnostic", has_entity_name: true, platform: "matter", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "light.living_room_panel_light_4", device_id: "dev_matter_panel", name: null, original_name: "灯光 (4)", has_entity_name: true, platform: "matter", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "button.living_room_panel_5", device_id: "dev_matter_panel", name: null, original_name: "确认 (5)", original_device_class: "identify", entity_category: "diagnostic", has_entity_name: true, platform: "matter", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "event.living_room_panel_button_5", device_id: "dev_matter_panel", name: null, original_name: "按钮 (5)", has_entity_name: true, platform: "matter", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "sensor.living_room_panel_pos_5", device_id: "dev_matter_panel", name: null, original_name: "当前开关位置 (5)", entity_category: "diagnostic", has_entity_name: true, platform: "matter", labels: [], aliases: [], hidden_by: null, disabled_by: "integration" },
+
         { entity_id: "sensor.backup_state", device_id: "dev_virtual_sys", name: "Backup State", original_name: "State", has_entity_name: true, platform: "backup", labels: [], aliases: [], hidden_by: null, disabled_by: null },
       ],
       exposed: {
@@ -284,6 +297,12 @@
         "binary_sensor.master_balcony_door": { state: "off", attributes: { device_class: "door" } },
         "sensor.master_balcony_door_battery": { state: "12", attributes: { unit_of_measurement: "%", device_class: "battery" } },
         "switch.living_room_dispenser_plug": { state: "unavailable", attributes: {} },
+        "button.living_room_panel_3": { state: "unknown", attributes: { device_class: "identify" } },
+        "light.living_room_panel_light_3": { state: "off", attributes: { supported_color_modes: ["onoff"] } },
+        "button.living_room_panel_4": { state: "unknown", attributes: { device_class: "identify" } },
+        "light.living_room_panel_light_4": { state: "on", attributes: { supported_color_modes: ["onoff"] } },
+        "button.living_room_panel_5": { state: "unknown", attributes: { device_class: "identify" } },
+        "event.living_room_panel_button_5": { state: "unknown", attributes: {} },
       },
     };
 
@@ -469,7 +488,7 @@
     };
 
     const panel = document.getElementById("panel");
-    panel.panel = { config: { version: "0.2.2", flash_seconds: 3, sidebar_title: "设备快录" } };
+    panel.panel = { config: { version: "0.2.3", flash_seconds: 3, sidebar_title: "设备快录" } };
     panel.narrow = false;
     panel.hass = mockHass;
 

@@ -1,5 +1,5 @@
 /**
- * Zero-dependency Node.js unit tests for Quick Onboard v0.2.2 frontend ES modules.
+ * Zero-dependency Node.js unit tests for Quick Onboard v0.2.3 frontend ES modules.
  * Run with: node --test tests/test_frontend_modules.mjs
  */
 
@@ -33,6 +33,10 @@ import {
   getDeviceCategory,
   getDomainIcon,
   getDomainTintClass,
+  isDiagnosticEntity,
+  isIdentifyEntity,
+  isPrimaryControllable,
+  pickPrimaryEntity,
 } from "../custom_components/quick_onboard/frontend/constants.js";
 import {
   I18N,
@@ -524,4 +528,161 @@ test("All domain, category, and severity icon keys resolve to valid inline SVGs"
   for (const sev of Object.values(SEVERITY_META.zh)) {
     assert.ok(ICONS[sev.iconName], `Missing severity icon ${sev.iconName}`);
   }
+});
+
+// -------------------- Localized Identify & Multi-Endpoint Matter Tests --------------------
+
+test("isIdentifyEntity detects Chinese Matter/HomeKit '确认' buttons via device_class, registry metadata, and diagnostic fallbacks without false positives", () => {
+  // 1. Matter multi-endpoint renamed entity_id without 'identify', state device_class === 'identify'
+  const matterRenamed = {
+    entity_id: "button.living_room_panel_3",
+    original_name: "确认 (3)",
+    name: null,
+    entity_category: "diagnostic",
+    platform: "matter",
+  };
+  const states = {
+    "button.living_room_panel_3": {
+      state: "unknown",
+      attributes: { device_class: "identify", friendly_name: "客厅面板 确认 (3)" },
+    },
+    "button.custom_restart": {
+      state: "unknown",
+      attributes: { device_class: "restart", friendly_name: "路由器 确认" },
+    },
+  };
+  assert.equal(isIdentifyEntity(matterRenamed, states), true);
+  assert.equal(isDiagnosticEntity(matterRenamed, states), true);
+  assert.equal(isPrimaryControllable(matterRenamed, states), false);
+
+  // 2. Registry original_device_class === 'identify' (even without states and even if user renamed it)
+  const renamedByUser = {
+    entity_id: "button.hub_custom_btn",
+    original_name: "确认",
+    name: "开关",
+    original_device_class: "identify",
+    platform: "homekit_controller",
+  };
+  assert.equal(isIdentifyEntity(renamedByUser), true);
+
+  // 3. Matter Chinese pinyin entity_id (que_ren) when disabled / no state
+  const matterQueRen = {
+    entity_id: "button.smart_panel_s1_que_ren",
+    original_name: "确认",
+    entity_category: "diagnostic",
+    platform: "matter",
+  };
+  assert.equal(isIdentifyEntity(matterQueRen), true);
+
+  // 4. Negative: explicit non-identify device_class ('restart') must NOT match
+  const restartBtn = {
+    entity_id: "button.custom_restart",
+    original_name: "确认",
+    entity_category: "diagnostic",
+  };
+  assert.equal(isIdentifyEntity(restartBtn, states), false);
+
+  // 5. Negative: user custom non-diagnostic template button named '确认' must NOT match
+  const userConfirmBtn = {
+    entity_id: "button.door_confirm",
+    original_name: "确认",
+    entity_category: null,
+    platform: "template",
+  };
+  assert.equal(isIdentifyEntity(userConfirmBtn), false);
+});
+
+test("pickPrimaryEntity skips Chinese Matter Identify buttons and diagnostic sensors", () => {
+  const entities = [
+    { entity_id: "button.panel_3", original_name: "确认 (3)", entity_category: "diagnostic", platform: "matter" },
+    { entity_id: "sensor.panel_pos_6", original_name: "当前开关位置 (6)", entity_category: "diagnostic", platform: "matter" },
+    { entity_id: "light.panel_light_3", original_name: "灯光 (3)", entity_category: null, platform: "matter" },
+    { entity_id: "event.panel_btn_6", original_name: "按钮 (6)", entity_category: null, platform: "matter" },
+  ];
+  const states = {
+    "button.panel_3": { state: "unknown", attributes: { device_class: "identify" } },
+    "light.panel_light_3": { state: "off", attributes: {} },
+  };
+
+  const primary = pickPrimaryEntity(entities, states);
+  assert.equal(primary?.entity_id, "light.panel_light_3");
+
+  // Also works with editor draft shape
+  const drafts = [
+    { origEntityId: "button.panel_3", disabled: false, isIdentify: true, entityCategory: "diagnostic" },
+    { origEntityId: "event.panel_btn_6", disabled: false, isIdentify: false, entityCategory: null },
+    { origEntityId: "light.panel_light_3", disabled: false, isIdentify: false, entityCategory: null },
+  ];
+  assert.equal(pickPrimaryEntity(drafts, states)?.origEntityId, "light.panel_light_3");
+});
+
+test("runSmartAudit catches unhidden Chinese Matter '确认' Identify buttons and exposed diagnostic entities", () => {
+  const devices = [{ id: "dev_panel", name_by_user: "客厅智能面板", labels: [] }];
+  const entities = [
+    { entity_id: "button.living_room_panel_3", device_id: "dev_panel", original_name: "确认 (3)", entity_category: "diagnostic", hidden_by: null, platform: "matter" },
+    { entity_id: "button.living_room_panel_4", device_id: "dev_panel", original_name: "确认 (4)", entity_category: "diagnostic", hidden_by: null, platform: "matter" },
+    { entity_id: "light.living_room_panel_light_3", device_id: "dev_panel", original_name: "灯光 (3)", entity_category: null, hidden_by: null, platform: "matter" },
+    { entity_id: "sensor.living_room_panel_diag", device_id: "dev_panel", original_name: "诊断状态", entity_category: "diagnostic", hidden_by: null, platform: "matter" },
+  ];
+  const states = {
+    "button.living_room_panel_3": { state: "unknown", attributes: { device_class: "identify" } },
+    "button.living_room_panel_4": { state: "unknown", attributes: { device_class: "identify" } },
+    "light.living_room_panel_light_3": { state: "off", attributes: {} },
+    "sensor.living_room_panel_diag": { state: "ok", attributes: {} },
+  };
+  const exposedMap = {
+    "button.living_room_panel_3": { conversation: true },
+    "sensor.living_room_panel_diag": { conversation: true },
+    "light.living_room_panel_light_3": { conversation: true },
+  };
+
+  const res = runSmartAudit({ devices, entities, states, exposedMap, exposeApiSupported: true });
+  const identifyCat = res.categories.find((c) => c.id === "unhidden_identify");
+  const assistCat = res.categories.find((c) => c.id === "risky_assist");
+
+  assert.ok(identifyCat);
+  assert.equal(identifyCat.items.length, 2);
+  assert.ok(assistCat);
+  assert.deepEqual(
+    assistCat.items.map((i) => i.entityId).sort(),
+    ["button.living_room_panel_3", "sensor.living_room_panel_diag"]
+  );
+});
+
+test("buildSmartEntityId and buildLocalSuggestion preserve Identify suffix and avoid exposing Chinese Matter Identify buttons", () => {
+  const states = {
+    "button.smart_panel_que_ren_3": { state: "unknown", attributes: { device_class: "identify" } },
+    "light.smart_panel_light_3": { state: "off", attributes: { supported_color_modes: ["onoff"] } },
+  };
+
+  const idSlug = buildSmartEntityId({
+    entity: { entity_id: "button.smart_panel_que_ren_3", original_name: "确认 (3)", entity_category: "diagnostic" },
+    areaName: "客厅",
+    deviceName: "客厅面板",
+    suffixName: "",
+    isSinglePrimary: false,
+    takenIds: new Set(),
+    states,
+  });
+  assert.equal(idSlug, "button.living_room_panel_identify_3");
+
+  const sug = buildLocalSuggestion({
+    device: { id: "dp1", name: "Smart Panel", model: "S1", manufacturer: "Demo", area_id: "living" },
+    entities: [
+      { entity_id: "button.smart_panel_que_ren_3", device_id: "dp1", original_name: "确认 (3)", entity_category: "diagnostic" },
+      { entity_id: "light.smart_panel_light_3", device_id: "dp1", original_name: "灯光 (3)", entity_category: null },
+    ],
+    areas: [{ area_id: "living", name: "客厅" }],
+    labels: [{ label_id: "main_lighting", name: "主照明" }],
+    allDevices: [],
+    states,
+    walkAreaId: "",
+    patternMemory: null,
+    lang: "zh",
+  });
+  assert.equal(sug.assistMap["button.smart_panel_que_ren_3"], false);
+  assert.equal(sug.assistMap["light.smart_panel_light_3"], true);
+  assert.equal(I18N.zh.autoHideIdentifyCount(19).includes("19"), true);
+  assert.equal(I18N.zh.showIdentifyEntities(19).includes("确认"), true);
+  assert.equal(I18N.en.autoHideIdentifyCount(19).includes("19"), true);
 });

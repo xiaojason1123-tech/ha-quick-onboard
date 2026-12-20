@@ -5,7 +5,7 @@
  * safe before/after Diff preview (never auto-writes without explicit approval).
  */
 
-import { getDomain, isIdentifyEntity } from "./constants.js";
+import { getDomain, isIdentifyEntity, pickPrimaryEntity } from "./constants.js";
 
 const AGENT_STORAGE_KEY = "quick_onboard_ai_agent_id";
 
@@ -264,7 +264,15 @@ export async function requestAiSuggestions({
 /**
  * Build user-reviewable before/after Diff cards comparing current devices against AI suggestions.
  */
-export function buildAiDiffPreview({ suggestions, devicesById, entitiesByDeviceId, exposedMap, areas, labels }) {
+export function buildAiDiffPreview({
+  suggestions,
+  devicesById,
+  entitiesByDeviceId,
+  exposedMap,
+  areas,
+  labels,
+  states = null,
+}) {
   const areaNameOf = (id) => (areas || []).find((a) => a.area_id === id)?.name || "";
   const labelNameOf = (id) => (labels || []).find((l) => l.label_id === id)?.name || id;
   const diffs = [];
@@ -274,9 +282,9 @@ export function buildAiDiffPreview({ suggestions, devicesById, entitiesByDeviceI
     if (!dev) continue;
 
     const ents = (entitiesByDeviceId.get(dev.id) || []).filter(
-      (e) => !e.disabled_by && !isIdentifyEntity(e)
+      (e) => !e.disabled_by && !isIdentifyEntity(e, states)
     );
-    const primary = ents[0] || null;
+    const primary = pickPrimaryEntity(ents, states) || ents[0] || null;
     const curName = dev.name_by_user || dev.name || dev.id;
     const changes = [];
 

@@ -1,5 +1,5 @@
 /**
- * Quick Onboard v0.2.2 — Zero-dependency native Home Assistant Custom Panel
+ * Quick Onboard v0.2.3 — Zero-dependency native Home Assistant Custom Panel
  * Modular ES Module orchestrator:
  * - Refined card-grid UI with device category badges, live/health indicators & scroll preservation
  * - Room Walk Mode, Multi-Select Batch Workbench, and Layered Focused Editor
@@ -21,6 +21,7 @@ import {
   isGenericDeviceName,
   isIdentifyEntity,
   isPrimaryControllable,
+  pickPrimaryEntity,
   resolveColor,
 } from "./constants.js";
 import {
@@ -113,6 +114,7 @@ export class QuickOnboardPanel extends HTMLElement {
 
     // Modals & Editor
     this._editor = null;
+    this._showIdentifyEntities = false;
     this._showDisabledEntities = false;
     this._saving = false;
     this._confirmDialog = null;
@@ -348,11 +350,19 @@ export class QuickOnboardPanel extends HTMLElement {
     return ents.length === 0 && !hasChild;
   }
 
+  _isIdentify(entity) {
+    return isIdentifyEntity(entity, this._hass?.states);
+  }
+
+  _isPrimary(entity) {
+    return isPrimaryControllable(entity, this._hass?.states);
+  }
+
   _isDeviceNeedsSetup(device) {
     const displayName = (device.name_by_user || device.name || "").trim();
     if (!device.area_id || isGenericDeviceName(displayName)) return true;
     const ents = this._getDeviceEntities(device.id).filter(
-      (e) => !e.disabled_by && !e.hidden_by && !isIdentifyEntity(e)
+      (e) => !e.disabled_by && !e.hidden_by && !this._isIdentify(e)
     );
     const hasDevLabel = Array.isArray(device.labels) && device.labels.length > 0;
     const hasEntLabel = ents.some((e) => Array.isArray(e.labels) && e.labels.length > 0);
@@ -423,7 +433,7 @@ export class QuickOnboardPanel extends HTMLElement {
     return {
       lights: ents.filter((e) => getDomain(e.entity_id) === "light"),
       covers: ents.filter((e) => getDomain(e.entity_id) === "cover"),
-      identifies: ents.filter((e) => isIdentifyEntity(e)),
+      identifies: ents.filter((e) => this._isIdentify(e)),
       switches: ents.filter((e) => getDomain(e.entity_id) === "switch" && !e.hidden_by),
       events: ents.filter(
         (e) =>
@@ -439,7 +449,7 @@ export class QuickOnboardPanel extends HTMLElement {
     const badges = [];
     const states = this._hass?.states || {};
     const lang = this._lang === "en" ? "en" : "zh";
-    const primaries = ents.filter((e) => isPrimaryControllable(e));
+    const primaries = ents.filter((e) => this._isPrimary(e));
 
     const knownStates = primaries.map((e) => states[e.entity_id]?.state).filter(Boolean);
     if (knownStates.length > 0 && knownStates.every((s) => s === "unavailable")) {
@@ -526,7 +536,7 @@ export class QuickOnboardPanel extends HTMLElement {
     const names = DOMAIN_NAMES[langKey];
     const counts = new Map();
     for (const e of ents) {
-      if (e.hidden_by || isIdentifyEntity(e)) continue;
+      if (e.hidden_by || this._isIdentify(e)) continue;
       const dom = getDomain(e.entity_id);
       counts.set(dom, (counts.get(dom) || 0) + 1);
     }
@@ -923,6 +933,7 @@ export class QuickOnboardPanel extends HTMLElement {
 
     const aliasMap = new Map();
     const aliasLoadedSet = new Set();
+    const detailMap = new Map();
     if (this._hass) {
       const results = await Promise.allSettled(
         rawEntities.map((e) =>
@@ -934,18 +945,31 @@ export class QuickOnboardPanel extends HTMLElement {
         if (res.status === "fulfilled" && res.value) {
           aliasLoadedSet.add(eid);
           aliasMap.set(eid, Array.isArray(res.value.aliases) ? res.value.aliases : []);
+          detailMap.set(eid, res.value);
         }
       });
     }
 
-    const primaryEntities = rawEntities.filter((e) => isPrimaryControllable(e));
+    const enrichedEntities = rawEntities.map((e) => {
+      const d = detailMap.get(e.entity_id);
+      if (!d) return e;
+      return {
+        ...e,
+        device_class: d.device_class ?? e.device_class,
+        original_device_class: d.original_device_class ?? e.original_device_class,
+        entity_category: d.entity_category ?? e.entity_category,
+        translation_key: d.translation_key ?? e.translation_key,
+      };
+    });
+
+    const primaryEntities = enrichedEntities.filter((e) => this._isPrimary(e));
     const isSinglePrimary = primaryEntities.length === 1;
-    const hasIdentify = rawEntities.some((e) => isIdentifyEntity(e));
+    const hasIdentify = enrichedEntities.some((e) => !e.disabled_by && this._isIdentify(e));
 
     // Build clean baseline entity drafts
     const buildEntityDrafts = () =>
-      rawEntities.map((e) => {
-        const isIdBtn = isIdentifyEntity(e);
+      enrichedEntities.map((e) => {
+        const isIdBtn = this._isIdentify(e);
         const origAliases = aliasLoadedSet.has(e.entity_id)
           ? aliasMap.get(e.entity_id)
           : Array.isArray(e.aliases)
@@ -953,7 +977,7 @@ export class QuickOnboardPanel extends HTMLElement {
           : [];
         const isExposed = Boolean(this._exposedMap?.[e.entity_id]?.conversation);
         let initialName = e.name ?? "";
-        if (isSinglePrimary && isPrimaryControllable(e) && !e.name) initialName = "";
+        if (isSinglePrimary && this._isPrimary(e) && !e.name) initialName = "";
 
         return {
           origEntityId: e.entity_id,
@@ -961,6 +985,8 @@ export class QuickOnboardPanel extends HTMLElement {
           origName: e.name ?? null,
           hasEntityName: Boolean(e.has_entity_name),
           originalName: e.original_name || "",
+          entityCategory: e.entity_category ?? null,
+          deviceClass: e.device_class || e.original_device_class || null,
           name: initialName,
           origAliases: [...origAliases],
           aliasesText: origAliases.join(", "),
@@ -1014,7 +1040,7 @@ export class QuickOnboardPanel extends HTMLElement {
     if (!wasOrganized) {
       const suggestion = buildLocalSuggestion({
         device,
-        entities: rawEntities,
+        entities: enrichedEntities,
         areas: this._areas,
         labels: this._labels,
         allDevices: this._devices,
@@ -1031,8 +1057,8 @@ export class QuickOnboardPanel extends HTMLElement {
         if (suggestion.deviceName) draft.nameByUser = suggestion.deviceName;
         for (const lid of suggestion.deviceLabels) draft.deviceLabels.add(lid);
 
-        const primaryDraft = draft.entities.find((e) => !e.disabled && !e.isIdentify);
-        if (primaryDraft) {
+        const primaryDraft = pickPrimaryEntity(draft.entities, this._hass?.states);
+        if (primaryDraft && draft.isSinglePrimary) {
           for (const lid of suggestion.primaryEntityLabels) primaryDraft.labels.add(lid);
           if (!primaryDraft.aliasesText && suggestion.aliases.length > 0) {
             primaryDraft.aliasesText = suggestion.aliases.join(", ");
@@ -1048,6 +1074,7 @@ export class QuickOnboardPanel extends HTMLElement {
     }
 
     this._editor = draft;
+    this._showIdentifyEntities = false;
     this._showDisabledEntities = false;
     this._clearTriggeredEntities();
     if (!this._liveEnabled) {
@@ -1108,12 +1135,18 @@ export class QuickOnboardPanel extends HTMLElement {
         continue;
       }
       const nextId = buildSmartEntityId({
-        entity: { entity_id: entDraft.origEntityId, original_name: entDraft.originalName },
+        entity: {
+          entity_id: entDraft.origEntityId,
+          original_name: entDraft.originalName,
+          device_class: entDraft.deviceClass,
+          entity_category: entDraft.entityCategory,
+        },
         areaName,
         deviceName: draft.nameByUser,
         suffixName: entDraft.name,
         isSinglePrimary: draft.isSinglePrimary && !entDraft.isIdentify,
         takenIds,
+        states: this._hass?.states || null,
       });
       entDraft.newEntityId = nextId;
       takenIds.add(nextId);
@@ -1265,7 +1298,7 @@ export class QuickOnboardPanel extends HTMLElement {
       }
 
       // Record pattern memory for future devices of the same model!
-      const primaryDraft = draft.entities.find((e) => !e.disabled && !e.isIdentify);
+      const primaryDraft = pickPrimaryEntity(draft.entities, this._hass?.states);
       this._patternMemory.record({
         device: dev,
         areaName: this._getAreaById(draft.areaId)?.name || "",
@@ -1404,7 +1437,7 @@ export class QuickOnboardPanel extends HTMLElement {
 
     for (const did of ids) {
       const ents = this._getDeviceEntities(did).filter(
-        (e) => !e.disabled_by && !e.hidden_by && isPrimaryControllable(e)
+        (e) => !e.disabled_by && !e.hidden_by && this._isPrimary(e)
       );
       for (const e of ents) {
         const cur = Boolean(this._exposedMap?.[e.entity_id]?.conversation);
@@ -1446,7 +1479,7 @@ export class QuickOnboardPanel extends HTMLElement {
     try {
       for (const did of ids) {
         const idEnts = this._getDeviceEntities(did).filter(
-          (e) => !e.disabled_by && isIdentifyEntity(e) && !e.hidden_by
+          (e) => !e.disabled_by && this._isIdentify(e) && !e.hidden_by
         );
         for (const e of idEnts) {
           undoTx.entities.push({
@@ -1598,7 +1631,7 @@ export class QuickOnboardPanel extends HTMLElement {
       for (const did of modal.deviceIds) {
         const dev = devicesById.get(did);
         if (!dev) continue;
-        const ents = this._getDeviceEntities(did).filter((e) => !e.disabled_by && !isIdentifyEntity(e));
+        const ents = this._getDeviceEntities(did).filter((e) => !e.disabled_by && !this._isIdentify(e));
         entitiesByDeviceId.set(did, ents);
 
         // If running from single editor, reflect current draft area & name!
@@ -1636,6 +1669,7 @@ export class QuickOnboardPanel extends HTMLElement {
         exposedMap: this._exposedMap,
         areas: this._areas,
         labels: this._labels,
+        states: this._hass?.states || null,
       });
       modal.hasRun = true;
     } catch (err) {
@@ -1661,7 +1695,7 @@ export class QuickOnboardPanel extends HTMLElement {
       const sug = first.suggestion;
       if (sug.name) this._editor.nameByUser = sug.name;
       if (sug.area_id) this._editor.areaId = sug.area_id;
-      const primary = this._editor.entities.find((e) => !e.disabled && !e.isIdentify);
+      const primary = pickPrimaryEntity(this._editor.entities, this._hass?.states);
       if (Array.isArray(sug.labels) && sug.labels.length > 0) {
         if (primary) {
           for (const lid of sug.labels) primary.labels.add(lid);
@@ -1720,9 +1754,7 @@ export class QuickOnboardPanel extends HTMLElement {
           await this._hass.callWS(devUpdate);
         }
 
-        const primary = this._getDeviceEntities(dev.id).find(
-          (e) => !e.disabled_by && !isIdentifyEntity(e)
-        );
+        const primary = pickPrimaryEntity(this._getDeviceEntities(dev.id), this._hass?.states);
         if (primary) {
           const entUpdate = { type: "config/entity_registry/update", entity_id: primary.entity_id };
           let entDirty = false;
@@ -2578,6 +2610,10 @@ export class QuickOnboardPanel extends HTMLElement {
       case "editor-always-on-guard":
         this._applyAlwaysOnGuard(Number(el.dataset.idx));
         break;
+      case "toggle-identify-entities":
+        this._showIdentifyEntities = !this._showIdentifyEntities;
+        this._render();
+        break;
       case "toggle-disabled-entities":
         this._showDisabledEntities = !this._showDisabledEntities;
         this._render();
@@ -2902,7 +2938,7 @@ export class QuickOnboardPanel extends HTMLElement {
     const needs = this._isDeviceNeedsSetup(device);
     const area = this._getAreaById(device.area_id);
     const caps = this._getDeviceQuickCaps(device.id);
-    const cat = getDeviceCategory(caps.ents);
+    const cat = getDeviceCategory(caps.ents, this._hass?.states);
     const liveBadges = this._getDeviceLiveBadges(caps.ents);
     const entitySummary = this._formatEntitySummary(caps.ents);
     const isSelected = this._selectedIds.has(device.id);
@@ -3108,9 +3144,19 @@ export class QuickOnboardPanel extends HTMLElement {
     const t = this._t;
     const dev = draft.originalDevice;
     const caps = this._getDeviceQuickCaps(dev.id);
-    const activeEntities = draft.entities.map((ent, idx) => ({ ent, idx })).filter(({ ent }) => !ent.disabled);
-    const disabledEntities = draft.entities.map((ent, idx) => ({ ent, idx })).filter(({ ent }) => ent.disabled);
-    const primaryItem = activeEntities.find(({ ent }) => !ent.isIdentify) || activeEntities[0] || null;
+    const allIndexed = draft.entities.map((ent, idx) => ({ ent, idx }));
+    const normalActiveEntities = allIndexed.filter(({ ent }) => !ent.disabled && !ent.isIdentify);
+    const identifyEntities = allIndexed.filter(({ ent }) => !ent.disabled && ent.isIdentify);
+    const disabledEntities = allIndexed.filter(({ ent }) => ent.disabled);
+    const primaryEntObj = pickPrimaryEntity(draft.entities, this._hass?.states);
+    const primaryItem =
+      (primaryEntObj && normalActiveEntities.find(({ ent }) => ent === primaryEntObj)) ||
+      normalActiveEntities[0] ||
+      null;
+    const autoHideLabel =
+      identifyEntities.length > 1
+        ? t.autoHideIdentifyCount(identifyEntities.length)
+        : t.autoHideIdentify;
 
     const headerQuick = [];
     if (caps.lights[0]) {
@@ -3269,7 +3315,7 @@ export class QuickOnboardPanel extends HTMLElement {
     const hasNextLight = currentList.some(
       (d) => d.id !== draft.deviceId && this._isDeviceNeedsSetup(d) && this._getDeviceQuickCaps(d.id).lights.length > 0
     );
-    const devCat = getDeviceCategory(caps.ents);
+    const devCat = getDeviceCategory(caps.ents, this._hass?.states);
 
     return `
       <div class="qo-backdrop">
@@ -3373,11 +3419,11 @@ export class QuickOnboardPanel extends HTMLElement {
                       }
                     </div>
                     ${
-                      draft.entities.some((e) => e.isIdentify)
+                      identifyEntities.length > 0
                         ? this._renderToggleSwitch({
                             field: "editor-auto-hide-identify",
                             checked: draft.autoHideIdentify,
-                            label: escapeHtml(t.autoHideIdentify),
+                            label: escapeHtml(autoHideLabel),
                             iconOn: "eyeOff",
                             iconOff: "bell",
                             showStateBadge: true,
@@ -3429,11 +3475,11 @@ export class QuickOnboardPanel extends HTMLElement {
                     }
 
                     ${
-                      draft.entities.some((e) => e.isIdentify)
+                      identifyEntities.length > 0
                         ? this._renderToggleSwitch({
                             field: "editor-auto-hide-identify",
                             checked: draft.autoHideIdentify,
-                            label: escapeHtml(t.autoHideIdentify),
+                            label: escapeHtml(autoHideLabel),
                             iconOn: "eyeOff",
                             iconOff: "bell",
                             showStateBadge: true,
@@ -3441,7 +3487,19 @@ export class QuickOnboardPanel extends HTMLElement {
                         : ""
                     }
 
-                    ${activeEntities.map(renderEntityRow).join("")}
+                    ${normalActiveEntities.map(renderEntityRow).join("")}
+
+                    ${
+                      identifyEntities.length > 0
+                        ? `<div>
+                            <button type="button" class="qo-btn qo-btn-ghost qo-btn-sm" data-action="toggle-identify-entities">
+                              ${icon(this._showIdentifyEntities ? "chevronUp" : "bell", "qo-ic qo-ic-sm")}
+                              ${escapeHtml(this._showIdentifyEntities ? t.hideIdentifyEntities : t.showIdentifyEntities(identifyEntities.length))}
+                            </button>
+                          </div>
+                          ${this._showIdentifyEntities ? identifyEntities.map(renderEntityRow).join("") : ""}`
+                        : ""
+                    }
 
                     ${
                       disabledEntities.length > 0

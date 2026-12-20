@@ -2,7 +2,7 @@
  * Quick Onboard — Core constants, SVG icon set, and pure entity/device helpers.
  */
 
-export const PANEL_VERSION = "0.2.2";
+export const PANEL_VERSION = "0.2.3";
 
 export const VIRTUAL_INTEGRATIONS = new Set([
   "hassio",
@@ -209,28 +209,108 @@ export function resolveColor(color) {
   return HA_COLOR_MAP[color] || "#64748b";
 }
 
-export function isIdentifyEntity(entity) {
-  if (!entity) return false;
-  if (getDomain(entity.entity_id) !== "button") return false;
-  const raw = `${entity.entity_id} ${entity.original_name || ""} ${entity.name || ""}`;
-  return /identify/i.test(raw);
+export const CORE_CONTROLLABLE_DOMAINS = [
+  "light",
+  "cover",
+  "climate",
+  "switch",
+  "fan",
+  "lock",
+  "vacuum",
+  "media_player",
+];
+
+export const SECONDARY_PRIMARY_DOMAINS = [
+  "event",
+  "binary_sensor",
+  "sensor",
+];
+
+function resolveStateObj(entity, statesOrState) {
+  if (!statesOrState || typeof statesOrState !== "object") return null;
+  if ("attributes" in statesOrState || "state" in statesOrState) return statesOrState;
+  const eid = entity?.entity_id || entity?.origEntityId;
+  return eid ? statesOrState[eid] || null : null;
 }
 
-export function isPrimaryControllable(entity) {
-  if (!entity || entity.disabled_by || isIdentifyEntity(entity)) return false;
-  return [
-    "light",
-    "switch",
-    "cover",
-    "climate",
-    "fan",
-    "lock",
-    "vacuum",
-    "media_player",
-    "event",
-    "binary_sensor",
-    "sensor",
-  ].includes(getDomain(entity.entity_id));
+export function isIdentifyEntity(entity, statesOrState = null) {
+  if (!entity) return false;
+  if (entity.isIdentify === true) return true;
+  const eid = entity.entity_id || entity.origEntityId || "";
+  if (getDomain(eid) !== "button") return false;
+
+  const stateObj = resolveStateObj(entity, statesOrState);
+  const dc =
+    entity.device_class ||
+    entity.original_device_class ||
+    stateObj?.attributes?.device_class ||
+    "";
+  if (dc === "identify") return true;
+  if (dc && dc !== "identify") return false;
+  if (entity.translation_key === "identify") return true;
+
+  const origName = String(entity.original_name ?? entity.originalName ?? "").trim();
+  const raw = `${eid} ${origName} ${entity.name || ""}`;
+  if (/identify/i.test(raw)) return true;
+
+  const objId = getObjectId(eid);
+  const localizedIdentifyName = /^(确认|识别)(\s*[\(（]\d+[\)）]|\s*\d+)?$/.test(origName);
+  const localizedSlug = /(^|_)que_ren(_\d+)?$/i.test(objId);
+  const category = entity.entity_category ?? entity.entityCategory;
+  const hasCategoryField =
+    Object.prototype.hasOwnProperty.call(entity, "entity_category") ||
+    Object.prototype.hasOwnProperty.call(entity, "entityCategory");
+
+  if (category === "diagnostic" && (localizedIdentifyName || localizedSlug)) {
+    return true;
+  }
+  if (
+    localizedIdentifyName &&
+    (!hasCategoryField ||
+      localizedSlug ||
+      entity.platform === "matter" ||
+      entity.platform === "homekit_controller")
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function isDiagnosticEntity(entity, statesOrState = null) {
+  if (!entity) return false;
+  if (isIdentifyEntity(entity, statesOrState)) return true;
+  const category = entity.entity_category ?? entity.entityCategory;
+  return category === "diagnostic";
+}
+
+export function isPrimaryControllable(entity, statesOrState = null) {
+  if (!entity || entity.disabled_by || entity.disabled) return false;
+  if (isIdentifyEntity(entity, statesOrState)) return false;
+  const category = entity.entity_category ?? entity.entityCategory;
+  if (category === "diagnostic" || category === "config") return false;
+  const eid = entity.entity_id || entity.origEntityId || "";
+  return [...CORE_CONTROLLABLE_DOMAINS, ...SECONDARY_PRIMARY_DOMAINS].includes(getDomain(eid));
+}
+
+export function pickPrimaryEntity(entities, statesOrState = null) {
+  const active = (entities || []).filter(
+    (e) =>
+      e &&
+      !e.disabled_by &&
+      !e.disabled &&
+      !isIdentifyEntity(e, statesOrState) &&
+      (e.entity_category ?? e.entityCategory) !== "diagnostic" &&
+      (e.entity_category ?? e.entityCategory) !== "config"
+  );
+  if (active.length === 0) return null;
+  const core = active.find((e) =>
+    CORE_CONTROLLABLE_DOMAINS.includes(getDomain(e.entity_id || e.origEntityId))
+  );
+  if (core) return core;
+  const secondary = active.find((e) =>
+    SECONDARY_PRIMARY_DOMAINS.includes(getDomain(e.entity_id || e.origEntityId))
+  );
+  return secondary || active[0] || null;
 }
 
 export function isGenericDeviceName(name) {
@@ -243,8 +323,8 @@ export function isGenericDeviceName(name) {
  * Determine a clean visual category for a device based on its active entities.
  * Returns { key, iconName, cssClass }
  */
-export function getDeviceCategory(entities) {
-  const active = (entities || []).filter((e) => !e.disabled_by && !isIdentifyEntity(e));
+export function getDeviceCategory(entities, states = null) {
+  const active = (entities || []).filter((e) => !e.disabled_by && !isIdentifyEntity(e, states));
   const domains = new Set(active.map((e) => getDomain(e.entity_id)));
 
   if (domains.has("climate")) return { key: "climate", iconName: "catClimate", cssClass: "cat-climate" };

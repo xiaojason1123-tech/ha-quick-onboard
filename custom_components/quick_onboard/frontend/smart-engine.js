@@ -111,6 +111,7 @@ export const SEMANTIC_DICT = [
   ["百叶", "blind"],
   ["魔方", "cube"],
   ["开关", "switch"],
+  ["面板", "panel"],
   ["继电器", "relay"],
   ["按钮", "button"],
   ["按键", "button"],
@@ -215,6 +216,7 @@ const PINYIN_FALLBACK = {
   栅: "zha", 追: "zhui", 洗: "xi", 烘: "hong", 干: "gan", 碗: "wan", 冰: "bing", 箱: "xiang",
   烤: "kao", 蒸: "zheng", 微: "wei", 波: "bo", 炉: "lu", 饮: "yin", 咖: "ka", 啡: "fei",
   扫: "sao", 拖: "tuo", 扇: "shan", 泵: "beng", 阀: "fa", 表: "biao", 屏: "ping", 幕: "mu",
+  确: "que", 认: "ren",
 };
 
 export function transliterateToSlug(text) {
@@ -252,6 +254,7 @@ export function buildSmartEntityId({
   suffixName,
   isSinglePrimary,
   takenIds,
+  states = null,
 }) {
   const domain = getDomain(entity.entity_id);
   const origObj = getObjectId(entity.entity_id);
@@ -273,6 +276,11 @@ export function buildSmartEntityId({
   if (!isSinglePrimary) {
     if (sufSlug) {
       pushTokens(sufSlug);
+    } else if (domain === "button" && isIdentifyEntity(entity, states)) {
+      pushTokens("identify");
+      const numMatch = String(entity.original_name || "").match(/[\(（]\s*(\d+)\s*[\)）]|\b(\d+)$/);
+      const epNum = numMatch?.[1] || numMatch?.[2];
+      if (epNum) pushTokens(epNum);
     } else {
       const origHint = transliterateToSlug(entity.original_name || "").replace(
         /^(lightbulb|dimmer|wall_switch)$/,
@@ -285,7 +293,6 @@ export function buildSmartEntityId({
           /(side_\d+|button_\d+|switch_\d+|ch_?\d+|battery|temperature|humidity|illuminance|identify|light|heater|power|energy|\d+)$/i
         );
         if (tailMatch) pushTokens(tailMatch[1].toLowerCase());
-        else if (domain === "button" && isIdentifyEntity(entity)) pushTokens("identify");
       }
     }
   } else if (sufSlug) {
@@ -315,7 +322,7 @@ export function buildSmartEntityId({
  * Infer a friendly localized device noun and semantic role from device metadata + entities + live states.
  */
 export function inferDeviceType(device, entities, states = {}, lang = "zh") {
-  const active = (entities || []).filter((e) => !e.disabled_by && !isIdentifyEntity(e));
+  const active = (entities || []).filter((e) => !e.disabled_by && !isIdentifyEntity(e, states));
   const domains = new Set(active.map((e) => getDomain(e.entity_id)));
   const raw = `${device?.name || ""} ${device?.model || ""} ${device?.manufacturer || ""} ${active
     .map((e) => `${e.entity_id} ${e.original_name || ""}`)
@@ -537,8 +544,9 @@ export function suggestVoiceAliases(deviceName, areaName) {
 /**
  * Determine recommended default Assist exposure for a single entity.
  */
-export function recommendAssistExpose(entity, entityLabels = []) {
-  if (!entity || entity.disabled_by || entity.hidden_by || isIdentifyEntity(entity)) return false;
+export function recommendAssistExpose(entity, entityLabels = [], states = null) {
+  if (!entity || entity.disabled_by || entity.hidden_by || isIdentifyEntity(entity, states)) return false;
+  if (entity.entity_category === "diagnostic" || entity.entity_category === "config") return false;
   const domain = getDomain(entity.entity_id);
   const raw = `${entity.entity_id} ${entity.original_name || ""} ${entity.name || ""}`;
   if (/(battery|signal|rssi|lqi|linkquality|voltage|update|diagnostic|identify|电量|信号)/i.test(raw)) {
@@ -643,7 +651,7 @@ export function buildLocalSuggestion({
   // Assist recommendations per entity
   const assistMap = {};
   const activeEntities = (entities || []).filter((e) => !e.disabled_by);
-  const primaries = activeEntities.filter((e) => isPrimaryControllable(e));
+  const primaries = activeEntities.filter((e) => isPrimaryControllable(e, states));
   for (const ent of activeEntities) {
     const combinedLabels = [
       ...(ent.labels || []),
@@ -659,7 +667,7 @@ export function buildLocalSuggestion({
     ) {
       assistMap[ent.entity_id] = learned.primaryAssistExpose;
     } else {
-      assistMap[ent.entity_id] = recommendAssistExpose(ent, combinedLabels);
+      assistMap[ent.entity_id] = recommendAssistExpose(ent, combinedLabels, states);
     }
   }
 

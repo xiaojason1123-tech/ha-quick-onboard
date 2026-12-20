@@ -52,11 +52,11 @@ export function runSmartAudit({ devices, entities, states = {}, exposedMap = {},
     }
 
     const devEnts = (entitiesByDevice.get(dev.id) || []).filter((e) => !e.disabled_by);
-    const primaries = devEnts.filter((e) => isPrimaryControllable(e));
+    const primaries = devEnts.filter((e) => isPrimaryControllable(e, states));
 
     // Check Identify buttons
     for (const e of devEnts) {
-      if (isIdentifyEntity(e) && !e.hidden_by) {
+      if (isIdentifyEntity(e, states) && !e.hidden_by) {
         unhiddenIdentifies.push({
           deviceId: dev.id,
           deviceName: devName || dev.id,
@@ -74,7 +74,8 @@ export function runSmartAudit({ devices, entities, states = {}, exposedMap = {},
         const isAlwaysOn = allLabels.some((lid) => ALWAYS_ON_LABEL_RE.test(lid));
         const isDiag =
           e.hidden_by ||
-          isIdentifyEntity(e) ||
+          isIdentifyEntity(e, states) ||
+          e.entity_category === "diagnostic" ||
           (getDomain(e.entity_id) === "sensor" &&
             DIAGNOSTIC_ENTITY_RE.test(`${e.entity_id} ${e.original_name || ""} ${e.name || ""}`));
 
