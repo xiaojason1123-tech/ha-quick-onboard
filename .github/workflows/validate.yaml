@@ -21,8 +21,12 @@ jobs:
         run: pip install pytest
       - name: Run pytest
         run: pytest -v
-      - name: Check frontend JS syntax
-        run: node --input-type=module --check < custom_components/quick_onboard/frontend/quick-onboard-panel.js
+      - name: Check frontend JS syntax and run frontend tests
+        run: |
+          for f in custom_components/quick_onboard/frontend/*.js; do
+            node --check "$f"
+          done
+          node --test tests/test_frontend_modules.mjs
 
   hassfest:
     runs-on: ubuntu-latest
