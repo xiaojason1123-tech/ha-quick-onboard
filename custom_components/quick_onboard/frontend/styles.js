@@ -1201,6 +1201,105 @@ export const STYLES = `
   flex-wrap: wrap;
 }
 
+/* ---- v0.3.0 Entity Filter Bar, Quick Key Presets & Prefix Fix ---- */
+.qo-ent-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px;
+  border-radius: 11px;
+  background: var(--qo-surface-subtle);
+}
+.qo-ent-filter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.qo-pill-bar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.qo-filter-pill {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--qo-border);
+  background: var(--qo-surface);
+  color: var(--qo-muted);
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.qo-filter-pill:hover { border-color: var(--qo-primary); color: var(--qo-text); }
+.qo-filter-pill.active {
+  background: var(--qo-primary);
+  border-color: var(--qo-primary);
+  color: #ffffff;
+}
+.qo-quick-keys {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.qo-key-chip {
+  min-height: 25px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--qo-border);
+  background: var(--qo-surface);
+  color: var(--qo-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+.qo-key-chip:hover {
+  border-color: var(--qo-primary);
+  color: var(--qo-primary);
+  background: var(--qo-primary-soft);
+}
+.qo-prefix-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: var(--qo-primary-soft);
+  color: var(--qo-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+.qo-rename-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.qo-rename-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: var(--qo-surface-subtle);
+  font-size: 12.5px;
+}
+.qo-rename-sub {
+  font-size: 11.5px;
+  color: var(--qo-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
 /* ---- Audit & Diff & Manage Cards ---- */
 .qo-audit-card, .qo-diff-card, .qo-manage-row {
   border: 1px solid var(--qo-border);

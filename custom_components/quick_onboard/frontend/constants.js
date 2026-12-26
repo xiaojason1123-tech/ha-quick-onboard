@@ -2,7 +2,7 @@
  * Quick Onboard — Core constants, SVG icon set, and pure entity/device helpers.
  */
 
-export const PANEL_VERSION = "0.2.3";
+export const PANEL_VERSION = "0.3.0";
 
 export const VIRTUAL_INTEGRATIONS = new Set([
   "hassio",
@@ -27,13 +27,28 @@ export const VIRTUAL_INTEGRATIONS = new Set([
   "dhcp",
   "ssdp",
   "zeroconf",
+  "workday",
+  "go2rtc",
+  "thread",
+  "mcp_server",
+  "google_generative_ai_conversation",
+  "google_translate",
+  "tts",
+  "stt",
+  "conversation",
+  "openai_conversation",
+  "anthropic",
+  "ollama",
+  "switch_as_x",
+  "group",
 ]);
 
 export const GENERIC_NAME_PATTERNS = [
-  /^lightbulb(\s*\d*)?$/i,
+  /^light(bulb)?(\s*\d*)?$/i,
+  /^(spot|down)light(\s*\d*)?$/i,
   /^dimmer(\s*\d*)?$/i,
   /^wall\s*switch(\s*\d*)?$/i,
-  /^smart\s*(switch|plug|outlet|bulb|lamp|curtain|light)(\s*\d*)?$/i,
+  /^smart\s*(switch|plug|outlet|bulb|lamp|curtain|light|panel)(\s*\d*)?$/i,
   /^curtain(\s*\d*)?$/i,
   /^blind(\s*\d*)?$/i,
   /^heater(\s*\d*)?$/i,
@@ -176,6 +191,12 @@ export const ICONS = {
   catMedia: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><polygon points="10 9 15 12 10 15 10 9" fill="currentColor"/></svg>`,
   catCamera: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7 16 12l7 5V7Z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>`,
   catDevice: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="12" cy="12" r="3"/></svg>`,
+  // v0.3.0 workflow icons
+  pin: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>`,
+  skip: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>`,
+  ban: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m4.93 4.93 14.14 14.14"/></svg>`,
+  hub: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="14" width="16" height="6" rx="2"/><path d="M8 17h.01M12 17h.01M16 17h.01M12 14V8"/><path d="M8.5 8.5a5 5 0 0 1 7 0"/><path d="M5.5 5.5a9 9 0 0 1 13 0"/></svg>`,
+  rename: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"/><path d="M12 4v16"/><path d="M9 20h6"/></svg>`,
 };
 
 export function icon(name, cls = "qo-ic") {
@@ -213,6 +234,8 @@ export const CORE_CONTROLLABLE_DOMAINS = [
   "light",
   "cover",
   "climate",
+  "water_heater",
+  "humidifier",
   "switch",
   "fan",
   "lock",
@@ -319,16 +342,121 @@ export function isGenericDeviceName(name) {
   return GENERIC_NAME_PATTERNS.some((re) => re.test(trimmed));
 }
 
+const WALL_SWITCH_OR_PANEL_RE =
+  /(wall\s*switch|墙壁开关|墙开|智慧面板|智能面板|开关面板|magicpad|smart\s*panel|scene\s*panel|switch\s*panel|\bak0(45|46|50)\b|ws-euk|ws-usc|qbkg|ctrl_neutral|ctrl_ln)/i;
+
+const PLUG_OR_OUTLET_RE = /(plug|outlet|socket|power\s*strip|插座|排插)/i;
+
+/**
+ * Detect whether a light entity is strictly on/off (no brightness/color_temp/RGB),
+ * typical of Matter-bridged wall switch and smart panel relays.
+ */
+export function isOnOffOnlyLight(entity, statesOrState = null) {
+  if (!entity) return false;
+  const eid = entity.entity_id || entity.origEntityId || "";
+  if (getDomain(eid) !== "light") return false;
+  const stateObj = resolveStateObj(entity, statesOrState);
+  const modes = stateObj?.attributes?.supported_color_modes;
+  if (Array.isArray(modes) && modes.length > 0) {
+    return modes.every((m) => m === "onoff" || m === "unknown");
+  }
+  return false;
+}
+
+/**
+ * Identify wall switches and multi-key smart panels across HomeKit, Matter, and Z2M
+ * (including Matter D1 switches & smart panels whose relays surface as onoff-only light.*).
+ */
+export function isWallSwitchOrPanelDevice(device, entities, states = null) {
+  const active = (entities || []).filter(
+    (e) => e && !e.disabled_by && !e.disabled && !isIdentifyEntity(e, states)
+  );
+  const raw = `${device?.name || ""} ${device?.name_by_user || ""} ${device?.model || ""}`;
+  const isPlug = PLUG_OR_OUTLET_RE.test(raw);
+  if (!isPlug && WALL_SWITCH_OR_PANEL_RE.test(raw)) {
+    return true;
+  }
+
+  const lights = active.filter((e) => getDomain(e.entity_id || e.origEntityId) === "light");
+  const events = active.filter((e) => getDomain(e.entity_id || e.origEntityId) === "event");
+  const switches = active.filter((e) => getDomain(e.entity_id || e.origEntityId) === "switch");
+
+  // Matter wall switches / panels expose onoff-only light relays alongside button event entities
+  if (lights.length > 0 && events.length > 0 && lights.every((l) => isOnOffOnlyLight(l, states))) {
+    return true;
+  }
+
+  // Multi-gang HomeKit/Z2M wall switches (2+ switches, no lights/covers/climate, not a power strip)
+  if (!isPlug && switches.length >= 2 && lights.length === 0) {
+    const nonSwitchCore = active.some((e) =>
+      ["cover", "climate", "water_heater", "humidifier", "fan", "media_player", "vacuum"].includes(
+        getDomain(e.entity_id || e.origEntityId)
+      )
+    );
+    if (!nonSwitchCore) return true;
+  }
+
+  return false;
+}
+
+/**
+ * Determine whether an entity acts as a physical relay that may feed constant power to smart lights
+ * (all switch.* entities, plus onoff-only light.* relays on wall switches / smart panels).
+ */
+export function isRelayLikeEntity(entity, device, entities, states = null) {
+  if (!entity || entity.disabled_by || entity.disabled || isIdentifyEntity(entity, states)) return false;
+  const dom = getDomain(entity.entity_id || entity.origEntityId);
+  if (dom === "switch") return true;
+  if (dom === "light" && isWallSwitchOrPanelDevice(device, entities, states)) {
+    const stateObj = resolveStateObj(entity, states);
+    const modes = stateObj?.attributes?.supported_color_modes;
+    if (!Array.isArray(modes) || modes.length === 0) return true;
+    return isOnOffOnlyLight(entity, states);
+  }
+  return false;
+}
+
+/**
+ * Determine whether a device acts primarily as a parent hub/bridge node with child devices
+ * and no user-facing controllable primary entities of its own (e.g. M3 Hub, parent Matter bridge).
+ */
+export function isHubBridgeDevice(device, allDevices, entities, states = null) {
+  if (!device) return false;
+  const hasChildren = (allDevices || []).some((d) => d.via_device_id === device.id && !d.disabled_by);
+  if (!hasChildren) return false;
+  const active = (entities || []).filter(
+    (e) =>
+      e &&
+      !e.disabled_by &&
+      !e.disabled &&
+      !isIdentifyEntity(e, states) &&
+      (e.entity_category ?? e.entityCategory) !== "diagnostic" &&
+      (e.entity_category ?? e.entityCategory) !== "config"
+  );
+  const hasRealControllable = active.some((e) =>
+    ["light", "cover", "climate", "water_heater", "fan", "lock", "vacuum", "media_player", "camera"].includes(
+      getDomain(e.entity_id || e.origEntityId)
+    )
+  );
+  return !hasRealControllable;
+}
+
 /**
  * Determine a clean visual category for a device based on its active entities.
  * Returns { key, iconName, cssClass }
  */
-export function getDeviceCategory(entities, states = null) {
+export function getDeviceCategory(entities, states = null, device = null) {
   const active = (entities || []).filter((e) => !e.disabled_by && !isIdentifyEntity(e, states));
-  const domains = new Set(active.map((e) => getDomain(e.entity_id)));
+  const domains = new Set(active.map((e) => getDomain(e.entity_id || e.origEntityId)));
 
-  if (domains.has("climate")) return { key: "climate", iconName: "catClimate", cssClass: "cat-climate" };
+  if (domains.has("water_heater")) return { key: "climate", iconName: "flame", cssClass: "cat-climate" };
+  if (domains.has("climate") || domains.has("humidifier")) {
+    return { key: "climate", iconName: "catClimate", cssClass: "cat-climate" };
+  }
   if (domains.has("cover")) return { key: "cover", iconName: "cover", cssClass: "cat-cover" };
+  if (device && isWallSwitchOrPanelDevice(device, active, states)) {
+    return { key: "switch", iconName: "catSwitch", cssClass: "cat-switch" };
+  }
   if (domains.has("light")) return { key: "light", iconName: "catLight", cssClass: "cat-light" };
   if (domains.has("switch")) return { key: "switch", iconName: "catSwitch", cssClass: "cat-switch" };
   if (domains.has("lock")) return { key: "lock", iconName: "lock", cssClass: "cat-lock" };
@@ -355,8 +483,11 @@ export function getDomainIcon(domain, isIdentify = false) {
     button: "buttonPress",
     cover: "cover",
     climate: "catClimate",
+    water_heater: "flame",
+    humidifier: "catClimate",
     fan: "catFan",
     event: "catRemote",
+    remote: "catRemote",
     sensor: "catSensor",
     binary_sensor: "catBinary",
     lock: "lock",
@@ -381,8 +512,11 @@ export function getDomainTintClass(domain) {
     button: "dom-button",
     cover: "dom-cover",
     climate: "dom-climate",
+    water_heater: "dom-climate",
+    humidifier: "dom-climate",
     fan: "dom-fan",
     event: "dom-button",
+    remote: "dom-button",
     sensor: "dom-sensor",
     binary_sensor: "dom-sensor",
     lock: "dom-lock",

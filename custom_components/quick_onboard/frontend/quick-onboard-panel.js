@@ -1,15 +1,17 @@
 /**
- * Quick Onboard v0.2.3 — Zero-dependency native Home Assistant Custom Panel
+ * Quick Onboard v0.3.0 — Zero-dependency native Home Assistant Custom Panel
  * Modular ES Module orchestrator:
- * - Refined card-grid UI with device category badges, live/health indicators & scroll preservation
- * - Room Walk Mode, Multi-Select Batch Workbench, and Layered Focused Editor
+ * - Refined card-grid UI with device category badges, hub filtering, live/health indicators & scroll preservation
+ * - Room Walk Mode, Multi-Select Batch Workbench (Area / Entity-Safe Labels / Sequential Rename), and Layered Focused Editor
+ * - Matter Wall Switch / Smart Panel Relay Guard, Hold-ON Light Locator, Multi-Entity Filter & Quick Key Presets
  * - Hybrid Intelligence: Zero-token local engine (PatternMemory + pinyin fallback) + opt-in HA AI Agent Diff
- * - Smart Health Audit + One-Click Fix, Session Undo, Area/Floor Grouping & Management, YAML Bidirectional Sync
+ * - 9-Point Smart Health Audit + One-Click Fix, Session Undo, Area/Floor/Sensor Management, YAML Bidirectional Sync
  */
 
 import {
   ALWAYS_ON_LABEL_RE,
   AUTO_OFF_LABEL_RE,
+  CORE_CONTROLLABLE_DOMAINS,
   LABEL_COLOR_CHOICES,
   VIRTUAL_INTEGRATIONS,
   escapeHtml,
@@ -19,8 +21,12 @@ import {
   getDomainTintClass,
   icon,
   isGenericDeviceName,
+  isHubBridgeDevice,
   isIdentifyEntity,
+  isOnOffOnlyLight,
   isPrimaryControllable,
+  isRelayLikeEntity,
+  isWallSwitchOrPanelDevice,
   pickPrimaryEntity,
   resolveColor,
 } from "./constants.js";
@@ -38,8 +44,12 @@ import {
 import { STYLES } from "./styles.js";
 import {
   PatternMemory,
+  buildBatchRenamePlan,
   buildLocalSuggestion,
   buildSmartEntityId,
+  detectAreaNameMismatch,
+  inferDeviceType,
+  replaceAreaPrefix,
 } from "./smart-engine.js";
 import {
   buildAiDiffPreview,
@@ -88,7 +98,9 @@ export class QuickOnboardPanel extends HTMLElement {
     this._tab = "needs";
     this._search = "";
     this._integrationFilter = "";
+    this._hubFilter = "";
     this._modelFilter = "";
+    this._sortBy = "default"; // "default" | "unassigned" | "name"
     this._groupBy = "none"; // "none" | "room" | "model"
     this._hideVirtual = true;
     this._filtersOpen = false;
@@ -99,7 +111,7 @@ export class QuickOnboardPanel extends HTMLElement {
     // Batch Multi-Select Mode
     this._selectMode = false;
     this._selectedIds = new Set();
-    this._batchModal = null; // { kind: "area"|"label", areaId, mode:"add"|"remove", labels:Set }
+    this._batchModal = null; // { kind: "area"|"label"|"rename", ... }
 
     // Live Event Catcher state
     this._liveEnabled = false;
@@ -110,10 +122,13 @@ export class QuickOnboardPanel extends HTMLElement {
 
     // Active hardware test timers
     this._activeTests = new Map();
+    this._heldLightIds = new Set();
     this._switchTestConfirmedSession = false;
 
     // Modals & Editor
     this._editor = null;
+    this._editorEntityFilter = "all"; // "all" | "core" | "events" | "sensors" | "hidden"
+    this._editorEntitySearch = "";
     this._showIdentifyEntities = false;
     this._showDisabledEntities = false;
     this._saving = false;
@@ -297,6 +312,7 @@ export class QuickOnboardPanel extends HTMLElement {
     this._auditResult = runSmartAudit({
       devices: this._getScopedDevices(),
       entities: this._entities,
+      areas: this._areas,
       states: this._hass?.states || {},
       exposedMap: this._exposedMap,
       exposeApiSupported: this._exposeApiSupported,
@@ -361,7 +377,11 @@ export class QuickOnboardPanel extends HTMLElement {
   _isDeviceNeedsSetup(device) {
     const displayName = (device.name_by_user || device.name || "").trim();
     if (!device.area_id || isGenericDeviceName(displayName)) return true;
-    const ents = this._getDeviceEntities(device.id).filter(
+    const rawEnts = this._getDeviceEntities(device.id);
+    if (isHubBridgeDevice(device, this._devices, rawEnts, this._hass?.states)) {
+      return false;
+    }
+    const ents = rawEnts.filter(
       (e) => !e.disabled_by && !e.hidden_by && !this._isIdentify(e)
     );
     const hasDevLabel = Array.isArray(device.labels) && device.labels.length > 0;
@@ -395,12 +415,16 @@ export class QuickOnboardPanel extends HTMLElement {
         if (this._integrationFilter && this._getDeviceIntegrationKey(d) !== this._integrationFilter) {
           return false;
         }
+        if (this._hubFilter && d.via_device_id !== this._hubFilter && d.id !== this._hubFilter) {
+          return false;
+        }
         const modelVal = (d.model || "").trim() || "__UNKNOWN__";
         if (this._modelFilter && modelVal !== this._modelFilter) return false;
         if (q) {
           const area = this._getAreaById(d.area_id);
           const floor = area?.floor_id ? this._getFloorById(area.floor_id) : null;
           const ents = this._getDeviceEntities(d.id);
+          const hubDev = d.via_device_id ? this._devices.find((x) => x.id === d.via_device_id) : null;
           const hay = [
             d.name,
             d.name_by_user,
@@ -408,6 +432,7 @@ export class QuickOnboardPanel extends HTMLElement {
             d.manufacturer,
             area?.name,
             floor?.name,
+            hubDev?.name_by_user || hubDev?.name,
             this._getDeviceIntegrationLabel(d),
             ...ents.map((e) => `${e.entity_id} ${e.name || ""} ${e.original_name || ""}`),
           ]
@@ -419,19 +444,43 @@ export class QuickOnboardPanel extends HTMLElement {
         return true;
       })
       .sort((a, b) => {
+        const nameA = (a.name_by_user || a.name || "").toLowerCase();
+        const nameB = (b.name_by_user || b.name || "").toLowerCase();
+        if (this._sortBy === "name") {
+          return nameA.localeCompare(nameB);
+        }
+        if (this._sortBy === "unassigned") {
+          const aUn = !a.area_id ? 0 : 1;
+          const bUn = !b.area_id ? 0 : 1;
+          if (aUn !== bUn) return aUn - bUn;
+          const aGen = isGenericDeviceName(a.name_by_user || a.name) ? 0 : 1;
+          const bGen = isGenericDeviceName(b.name_by_user || b.name) ? 0 : 1;
+          if (aGen !== bGen) return aGen - bGen;
+        }
         const aNeeds = this._isDeviceNeedsSetup(a) ? 0 : 1;
         const bNeeds = this._isDeviceNeedsSetup(b) ? 0 : 1;
         if (aNeeds !== bNeeds) return aNeeds - bNeeds;
-        return (a.name_by_user || a.name || "")
-          .toLowerCase()
-          .localeCompare((b.name_by_user || b.name || "").toLowerCase());
+        return nameA.localeCompare(nameB);
       });
   }
 
   _getDeviceQuickCaps(deviceId) {
+    const device = this._devices.find((d) => d.id === deviceId) || null;
+    const states = this._hass?.states || {};
     const ents = this._getDeviceEntities(deviceId).filter((e) => !e.disabled_by);
+    const isWallSwitch = isWallSwitchOrPanelDevice(device, ents, states);
+    const allLights = ents.filter((e) => getDomain(e.entity_id) === "light");
+    const lights = isWallSwitch
+      ? allLights.filter((e) => !isRelayLikeEntity(e, device, ents, states))
+      : allLights;
+    const relays = ents.filter(
+      (e) => !e.hidden_by && isRelayLikeEntity(e, device, ents, states)
+    );
     return {
-      lights: ents.filter((e) => getDomain(e.entity_id) === "light"),
+      isWallSwitch,
+      lights,
+      allLights,
+      relays,
       covers: ents.filter((e) => getDomain(e.entity_id) === "cover"),
       identifies: ents.filter((e) => this._isIdentify(e)),
       switches: ents.filter((e) => getDomain(e.entity_id) === "switch" && !e.hidden_by),
@@ -482,9 +531,9 @@ export class QuickOnboardPanel extends HTMLElement {
         }
       });
     } else {
-      // Primary state pill (shows clear ON/OFF + icon for lights, switches, covers, climate, fans, locks)
+      // Primary state pill (shows clear ON/OFF + icon for lights, switches, covers, climate, water heaters, humidifiers, fans, locks)
       const mainEnt = primaries.find((e) =>
-        ["light", "switch", "cover", "climate", "fan", "lock"].includes(getDomain(e.entity_id))
+        ["light", "switch", "cover", "climate", "water_heater", "humidifier", "fan", "lock"].includes(getDomain(e.entity_id))
       );
       if (mainEnt && states[mainEnt.entity_id]) {
         const st = states[mainEnt.entity_id];
@@ -555,8 +604,9 @@ export class QuickOnboardPanel extends HTMLElement {
     if (!this._hass || !entityId) return;
     if (this._activeTests.has(entityId)) {
       const existing = this._activeTests.get(entityId);
-      clearTimeout(existing.timerId);
+      if (existing.timerId) clearTimeout(existing.timerId);
       this._activeTests.delete(entityId);
+      this._heldLightIds.delete(entityId);
       await existing.restoreFn();
       this._toast(this._t.lightRestored, "info");
       this._render();
@@ -603,6 +653,54 @@ export class QuickOnboardPanel extends HTMLElement {
 
       this._activeTests.set(entityId, { timerId, restoreFn });
       this._toast(this._t.lightFlashing(seconds), "info");
+      this._render();
+    } catch (err) {
+      this._toast(`${this._t.saveErrorToast}: ${err?.message || err}`, "error");
+    }
+  }
+
+  async _holdLightOn(entityId) {
+    if (!this._hass || !entityId) return;
+    if (this._activeTests.has(entityId)) {
+      const existing = this._activeTests.get(entityId);
+      if (existing.timerId) clearTimeout(existing.timerId);
+      this._activeTests.delete(entityId);
+      this._heldLightIds.delete(entityId);
+      await existing.restoreFn();
+      this._toast(this._t.lightRestored, "info");
+      this._render();
+      return;
+    }
+
+    const st = this._hass.states?.[entityId];
+    const wasOn = st?.state === "on";
+    const origBrightness = st?.attributes?.brightness;
+    const supportedModes = st?.attributes?.supported_color_modes || [];
+    const supportsBrightness =
+      Array.isArray(supportedModes) &&
+      supportedModes.some((m) => m !== "onoff" && m !== "unknown");
+
+    const restoreFn = async () => {
+      try {
+        if (wasOn) {
+          const data = { entity_id: entityId };
+          if (supportsBrightness && typeof origBrightness === "number") {
+            data.brightness = origBrightness;
+          }
+          await this._hass.callService("light", "turn_on", data);
+        } else {
+          await this._hass.callService("light", "turn_off", { entity_id: entityId });
+        }
+      } catch (_err) {}
+    };
+
+    try {
+      const onPayload = { entity_id: entityId };
+      if (supportsBrightness) onPayload.brightness_pct = 100;
+      await this._hass.callService("light", "turn_on", onPayload);
+      this._activeTests.set(entityId, { timerId: null, restoreFn });
+      this._heldLightIds.add(entityId);
+      this._toast(this._t.lightHeldToast, "info");
       this._render();
     } catch (err) {
       this._toast(`${this._t.saveErrorToast}: ${err?.message || err}`, "error");
@@ -716,26 +814,28 @@ export class QuickOnboardPanel extends HTMLElement {
     if (!this._hass || !entityId) return;
     if (this._activeTests.has(entityId)) {
       const existing = this._activeTests.get(entityId);
-      clearTimeout(existing.timerId);
+      if (existing.timerId) clearTimeout(existing.timerId);
       this._activeTests.delete(entityId);
+      this._heldLightIds.delete(entityId);
       await existing.restoreFn();
       this._toast(this._t.lightRestored, "info");
       this._render();
       return;
     }
 
+    const svcDomain = getDomain(entityId) === "light" ? "light" : "switch";
     const seconds = this._flashSeconds;
     const wasOn = this._hass.states?.[entityId]?.state === "on";
     const restoreFn = async () => {
       try {
-        await this._hass.callService("switch", wasOn ? "turn_on" : "turn_off", {
+        await this._hass.callService(svcDomain, wasOn ? "turn_on" : "turn_off", {
           entity_id: entityId,
         });
       } catch (_err) {}
     };
 
     try {
-      await this._hass.callService("switch", wasOn ? "turn_off" : "turn_on", {
+      await this._hass.callService(svcDomain, wasOn ? "turn_off" : "turn_on", {
         entity_id: entityId,
       });
       const timerId = setTimeout(async () => {
@@ -754,12 +854,44 @@ export class QuickOnboardPanel extends HTMLElement {
   async _restoreAllActiveTests(silent = false) {
     const entries = Array.from(this._activeTests.entries());
     this._activeTests.clear();
+    this._heldLightIds.clear();
     for (const [, item] of entries) {
-      clearTimeout(item.timerId);
+      if (item.timerId) clearTimeout(item.timerId);
       await item.restoreFn();
     }
     if (!silent && entries.length > 0) {
       this._toast(this._t.lightRestored, "info");
+      this._render();
+    }
+  }
+
+  async _restoreEditorTests(draft) {
+    if (!draft) return;
+    for (const ent of draft.entities || []) {
+      if (this._activeTests.has(ent.origEntityId)) {
+        const item = this._activeTests.get(ent.origEntityId);
+        if (item.timerId) clearTimeout(item.timerId);
+        this._activeTests.delete(ent.origEntityId);
+        this._heldLightIds.delete(ent.origEntityId);
+        await item.restoreFn();
+      }
+    }
+  }
+
+  async _skipAndFlashNext() {
+    if (!this._editor || this._saving) return;
+    const curId = this._editor.deviceId;
+    await this._restoreEditorTests(this._editor);
+    const list = this._getFilteredDevices();
+    const curIdx = list.findIndex((d) => d.id === curId);
+    const ordered = curIdx >= 0 ? [...list.slice(curIdx + 1), ...list.slice(0, curIdx)] : list;
+    const nextLight = ordered.find(
+      (d) => d.id !== curId && this._isDeviceNeedsSetup(d) && this._getDeviceQuickCaps(d.id).lights.length > 0
+    );
+    if (nextLight) {
+      await this._openEditor(nextLight.id, true);
+    } else {
+      this._toast(this._t.noNextLight, "info");
       this._render();
     }
   }
@@ -1074,6 +1206,8 @@ export class QuickOnboardPanel extends HTMLElement {
     }
 
     this._editor = draft;
+    this._editorEntityFilter = "all";
+    this._editorEntitySearch = "";
     this._showIdentifyEntities = false;
     this._showDisabledEntities = false;
     this._clearTriggeredEntities();
@@ -1179,6 +1313,153 @@ export class QuickOnboardPanel extends HTMLElement {
     this._render();
   }
 
+  _guardAllRelays() {
+    if (!this._editor) return;
+    const draft = this._editor;
+    const dev = draft.originalDevice;
+    const states = this._hass?.states || {};
+    let count = 0;
+
+    for (const ent of draft.entities) {
+      if (ent.disabled || ent.isIdentify) continue;
+      if (!isRelayLikeEntity(ent, dev, draft.entities, states)) continue;
+      ent.hidden = true;
+      ent.assistExpose = false;
+      for (const lbl of this._labels) {
+        const text = `${lbl.label_id} ${lbl.name}`;
+        if (ALWAYS_ON_LABEL_RE.test(text)) ent.labels.add(lbl.label_id);
+        else if (AUTO_OFF_LABEL_RE.test(text)) ent.labels.delete(lbl.label_id);
+      }
+      count += 1;
+    }
+
+    // Also strip any dangerous auto-off labels from device-level labels
+    for (const lbl of this._labels) {
+      if (AUTO_OFF_LABEL_RE.test(`${lbl.label_id} ${lbl.name}`)) {
+        draft.deviceLabels.delete(lbl.label_id);
+      }
+    }
+
+    if (count > 0) {
+      this._toast(this._t.guardAllRelaysApplied(count), "success");
+      this._render();
+    }
+  }
+
+  _isNonCoreSecondaryEntity(ent) {
+    if (!ent || ent.disabled || ent.isIdentify || ent.hidden) return false;
+    const dom = getDomain(ent.origEntityId);
+    if (CORE_CONTROLLABLE_DOMAINS.includes(dom) || dom === "event" || dom === "camera") return false;
+    if (dom === "binary_sensor") {
+      const dc = String(
+        ent.deviceClass || this._hass?.states?.[ent.origEntityId]?.attributes?.device_class || ""
+      ).toLowerCase();
+      if (["door", "window", "opening", "motion", "occupancy", "presence", "moisture", "smoke", "gas", "safety", "problem"].includes(dc)) {
+        return false;
+      }
+      return ent.entityCategory === "diagnostic" || ent.entityCategory === "config";
+    }
+    if (dom === "sensor") {
+      const st = this._hass?.states?.[ent.origEntityId];
+      const dc = String(ent.deviceClass || st?.attributes?.device_class || "").toLowerCase();
+      if (["temperature", "humidity", "battery", "illuminance", "power", "energy", "gas", "pm25", "co2"].includes(dc)) {
+        return false;
+      }
+      return true;
+    }
+    return ["select", "number", "text", "update", "button"].includes(dom);
+  }
+
+  _hideNonCoreEntities() {
+    if (!this._editor) return;
+    let count = 0;
+    for (const ent of this._editor.entities) {
+      if (this._isNonCoreSecondaryEntity(ent)) {
+        ent.hidden = true;
+        ent.assistExpose = false;
+        count += 1;
+      }
+    }
+    if (count > 0) {
+      this._toast(this._t.hideNonCoreApplied(count), "success");
+      this._render();
+    }
+  }
+
+  _applyQuickKeyName(entityIdx, keyLabel) {
+    if (!this._editor) return;
+    const ent = this._editor.entities[entityIdx];
+    if (!ent) return;
+    ent.name = keyLabel;
+    if (this._editor.strategy === "smart" && !this._editor.entityIdLocked) {
+      this._recomputeSmartEntityIds(this._editor);
+    }
+    this._render();
+  }
+
+  _applyAreaPrefixFix(oldAreaName, newAreaName) {
+    if (!this._editor) return;
+    const nextName = replaceAreaPrefix(this._editor.nameByUser, oldAreaName, newAreaName);
+    if (nextName !== this._editor.nameByUser) {
+      this._editor.nameByUser = nextName;
+      if (this._editor.strategy === "smart" && !this._editor.entityIdLocked) {
+        this._recomputeSmartEntityIds(this._editor);
+      }
+      this._toast(this._t.areaPrefixFixedToast, "success");
+      this._render();
+    }
+  }
+
+  _promptDisableDevice(deviceId) {
+    const dev = this._devices.find((d) => d.id === deviceId);
+    if (!dev || !this._hass) return;
+    const name = dev.name_by_user || dev.name || dev.id;
+    this._confirmDialog = {
+      title: this._t.confirmDisableDeviceTitle,
+      body: this._t.confirmDisableDeviceBody(name),
+      okLabel: this._t.disableDeviceOk,
+      danger: true,
+      onConfirm: async () => {
+        try {
+          if (this._editor?.deviceId === dev.id) {
+            await this._restoreEditorTests(this._editor);
+          }
+          const undoTx = {
+            label: `${this._t.disableDeviceBtn}: ${name}`,
+            devices: [
+              {
+                device_id: dev.id,
+                name_by_user: dev.name_by_user ?? null,
+                area_id: dev.area_id ?? null,
+                labels: [...(dev.labels || [])],
+                disabled_by: dev.disabled_by ?? null,
+              },
+            ],
+            entities: [],
+            exposes: [],
+          };
+          await this._hass.callWS({
+            type: "config/device_registry/update",
+            device_id: dev.id,
+            area_id: null,
+            disabled_by: "user",
+          });
+          this._undo.push(undoTx);
+          if (this._editor?.deviceId === dev.id) {
+            this._editor = null;
+            this._stopEditorLiveListener();
+            this._clearTriggeredEntities();
+          }
+          await this._loadAll();
+          this._toast(this._t.deviceDisabledToast, "info", { undoable: true });
+        } catch (err) {
+          this._toast(`${this._t.saveErrorToast}: ${err?.message || err}`, "error");
+        }
+      },
+    };
+    this._render();
+  }
+
   async _saveEditor(mode = "close") {
     if (!this._editor || !this._hass || this._saving) return;
     const draft = this._editor;
@@ -1211,14 +1492,7 @@ export class QuickOnboardPanel extends HTMLElement {
     };
 
     try {
-      for (const ent of draft.entities) {
-        if (this._activeTests.has(ent.origEntityId)) {
-          const item = this._activeTests.get(ent.origEntityId);
-          clearTimeout(item.timerId);
-          this._activeTests.delete(ent.origEntityId);
-          await item.restoreFn();
-        }
-      }
+      await this._restoreEditorTests(draft);
 
       const trimmedDevName = draft.nameByUser.trim();
       await this._hass.callWS({
@@ -1386,39 +1660,197 @@ export class QuickOnboardPanel extends HTMLElement {
     }
   }
 
-  async _executeBatchLabels(mode, labelSet) {
+  async _executeBatchLabels(mode, labelSet, target = "entity") {
     const ids = Array.from(this._selectedIds);
     const chosen = Array.from(labelSet);
     if (!this._hass || ids.length === 0 || chosen.length === 0) return;
     const undoTx = { label: `${this._t.batchLabelBtn} (${ids.length})`, devices: [], entities: [], exposes: [] };
+    let updatedDevices = 0;
 
     try {
-      for (const did of ids) {
-        const d = this._devices.find((x) => x.id === did);
-        if (!d) continue;
-        undoTx.devices.push({
-          device_id: d.id,
-          name_by_user: d.name_by_user ?? null,
-          area_id: d.area_id ?? null,
-          labels: [...(d.labels || [])],
-        });
-        const next = new Set(d.labels || []);
-        for (const lid of chosen) {
-          if (mode === "add") next.add(lid);
-          else next.delete(lid);
+      if (target === "device") {
+        for (const did of ids) {
+          const d = this._devices.find((x) => x.id === did);
+          if (!d) continue;
+          undoTx.devices.push({
+            device_id: d.id,
+            name_by_user: d.name_by_user ?? null,
+            area_id: d.area_id ?? null,
+            labels: [...(d.labels || [])],
+          });
+          const next = new Set(d.labels || []);
+          for (const lid of chosen) {
+            if (mode === "add") next.add(lid);
+            else next.delete(lid);
+          }
+          await this._hass.callWS({
+            type: "config/device_registry/update",
+            device_id: d.id,
+            labels: Array.from(next),
+          });
+          updatedDevices += 1;
         }
-        await this._hass.callWS({
-          type: "config/device_registry/update",
-          device_id: d.id,
-          labels: Array.from(next),
-        });
+      } else {
+        const autoOffChosen = new Set(
+          chosen.filter((lid) => {
+            const lbl = this._getLabelById(lid);
+            return AUTO_OFF_LABEL_RE.test(`${lid} ${lbl?.name || ""}`);
+          })
+        );
+
+        for (const did of ids) {
+          const d = this._devices.find((x) => x.id === did);
+          if (!d) continue;
+          const devEnts = this._getDeviceEntities(did).filter(
+            (e) => !e.disabled_by && !e.hidden_by && !this._isIdentify(e) && this._isPrimary(e)
+          );
+          const devHasAlwaysOn = (d.labels || []).some((lid) => {
+            const lbl = this._getLabelById(lid);
+            return ALWAYS_ON_LABEL_RE.test(`${lid} ${lbl?.name || ""}`);
+          });
+
+          let devTouched = false;
+          for (const e of devEnts) {
+            const entHasAlwaysOn =
+              devHasAlwaysOn ||
+              (e.labels || []).some((lid) => {
+                const lbl = this._getLabelById(lid);
+                return ALWAYS_ON_LABEL_RE.test(`${lid} ${lbl?.name || ""}`);
+              });
+            const origLabels = [...(e.labels || [])];
+            const next = new Set(origLabels);
+            for (const lid of chosen) {
+              if (mode === "add") {
+                if (entHasAlwaysOn && autoOffChosen.has(lid)) continue;
+                next.add(lid);
+              } else {
+                next.delete(lid);
+              }
+            }
+            const nextArr = Array.from(next);
+            const changed =
+              nextArr.length !== origLabels.length ||
+              nextArr.some((lid) => !origLabels.includes(lid));
+            if (!changed) continue;
+
+            undoTx.entities.push({
+              current_entity_id: e.entity_id,
+              restore_entity_id: e.entity_id,
+              labels: origLabels,
+            });
+            await this._hass.callWS({
+              type: "config/entity_registry/update",
+              entity_id: e.entity_id,
+              labels: nextArr,
+            });
+            devTouched = true;
+          }
+          if (devTouched) updatedDevices += 1;
+        }
       }
-      this._undo.push(undoTx);
+
+      if (updatedDevices > 0) this._undo.push(undoTx);
       this._batchModal = null;
       this._selectedIds.clear();
       this._selectMode = false;
       await this._loadAll();
-      this._toast(this._t.batchDoneToast(ids.length), "success", { undoable: true });
+      this._toast(this._t.batchDoneToast(updatedDevices), "success", { undoable: updatedDevices > 0 });
+    } catch (err) {
+      this._toast(`${this._t.saveErrorToast}: ${err?.message || err}`, "error");
+    }
+  }
+
+  _getBatchRenameDevices() {
+    const ordered = [];
+    const seen = new Set();
+    for (const d of this._getFilteredDevices()) {
+      if (this._selectedIds.has(d.id)) {
+        ordered.push(d);
+        seen.add(d.id);
+      }
+    }
+    for (const did of this._selectedIds) {
+      if (seen.has(did)) continue;
+      const d = this._devices.find((x) => x.id === did);
+      if (d) ordered.push(d);
+    }
+    return ordered;
+  }
+
+  _computeBatchRenamePlan() {
+    if (!this._batchModal || this._batchModal.kind !== "rename") return [];
+    const devices = this._getBatchRenameDevices();
+    const entitiesByDevice = new Map();
+    for (const d of devices) {
+      entitiesByDevice.set(d.id, this._getDeviceEntities(d.id));
+    }
+    return buildBatchRenamePlan({
+      devices,
+      entitiesByDevice,
+      areasById: new Map(this._areas.map((a) => [a.area_id, a])),
+      template: this._batchModal.template,
+      startNum: this._batchModal.startNum,
+      allEntities: this._entities,
+      states: this._hass?.states || null,
+    });
+  }
+
+  async _executeBatchRename() {
+    if (!this._hass || this._batchModal?.kind !== "rename") return;
+    const plan = this._computeBatchRenamePlan();
+    if (plan.length === 0) return;
+
+    const updateIds = Boolean(this._batchModal.updateEntityIds);
+    const undoTx = {
+      label: `${this._t.batchRenameBtn} (${plan.length})`,
+      devices: [],
+      entities: [],
+      exposes: [],
+    };
+
+    try {
+      let updated = 0;
+      for (const item of plan) {
+        const dev = this._devices.find((d) => d.id === item.deviceId);
+        if (!dev) continue;
+        let touched = false;
+        if (item.newName && item.newName !== item.oldName) {
+          undoTx.devices.push({
+            device_id: dev.id,
+            name_by_user: dev.name_by_user ?? null,
+            area_id: dev.area_id ?? null,
+            labels: [...(dev.labels || [])],
+          });
+          await this._hass.callWS({
+            type: "config/device_registry/update",
+            device_id: dev.id,
+            name_by_user: item.newName,
+          });
+          touched = true;
+        }
+        if (updateIds && item.entityRenames.length > 0) {
+          for (const ren of item.entityRenames) {
+            await this._hass.callWS({
+              type: "config/entity_registry/update",
+              entity_id: ren.origEntityId,
+              new_entity_id: ren.newEntityId,
+            });
+            undoTx.entities.push({
+              current_entity_id: ren.newEntityId,
+              restore_entity_id: ren.origEntityId,
+            });
+            touched = true;
+          }
+        }
+        if (touched) updated += 1;
+      }
+
+      if (updated > 0) this._undo.push(undoTx);
+      this._batchModal = null;
+      this._selectedIds.clear();
+      this._selectMode = false;
+      await this._loadAll();
+      this._toast(this._t.batchDoneToast(updated), "success", { undoable: updated > 0 });
     } catch (err) {
       this._toast(`${this._t.saveErrorToast}: ${err?.message || err}`, "error");
     }
@@ -1524,7 +1956,62 @@ export class QuickOnboardPanel extends HTMLElement {
     let fixed = 0;
 
     try {
-      if (categoryId === "unhidden_identify") {
+      if (categoryId === "unprotected_relay") {
+        const cleanedDevices = new Set();
+        for (const item of cat.items) {
+          if (item.devHasAutoOff && !cleanedDevices.has(item.deviceId)) {
+            const dev = this._devices.find((d) => d.id === item.deviceId);
+            if (dev) {
+              const origDevLabels = [...(dev.labels || [])];
+              const nextDevLabels = origDevLabels.filter((lid) => {
+                const lbl = this._getLabelById(lid);
+                return !AUTO_OFF_LABEL_RE.test(`${lid} ${lbl?.name || ""}`);
+              });
+              undoTx.devices.push({
+                device_id: dev.id,
+                name_by_user: dev.name_by_user ?? null,
+                area_id: dev.area_id ?? null,
+                labels: origDevLabels,
+              });
+              await this._hass.callWS({
+                type: "config/device_registry/update",
+                device_id: dev.id,
+                labels: nextDevLabels,
+              });
+            }
+            cleanedDevices.add(item.deviceId);
+          }
+
+          const orig = this._entities.find((e) => e.entity_id === item.entityId);
+          const origEntLabels = [...(orig?.labels || [])];
+          const nextEntLabels = origEntLabels.filter((lid) => {
+            const lbl = this._getLabelById(lid);
+            return !AUTO_OFF_LABEL_RE.test(`${lid} ${lbl?.name || ""}`);
+          });
+          undoTx.entities.push({
+            current_entity_id: item.entityId,
+            restore_entity_id: item.entityId,
+            labels: origEntLabels,
+            hidden_by: orig?.hidden_by ?? null,
+          });
+          await this._hass.callWS({
+            type: "config/entity_registry/update",
+            entity_id: item.entityId,
+            labels: nextEntLabels,
+            hidden_by: "user",
+          });
+          if (this._exposeApiSupported && this._exposedMap?.[item.entityId]?.conversation) {
+            undoTx.exposes.push({ entity_id: item.entityId, should_expose: true });
+            await this._hass.callWS({
+              type: "homeassistant/expose_entity",
+              assistants: ["conversation"],
+              entity_ids: [item.entityId],
+              should_expose: false,
+            });
+          }
+          fixed += 1;
+        }
+      } else if (categoryId === "unhidden_identify") {
         for (const item of cat.items) {
           undoTx.entities.push({
             current_entity_id: item.entityId,
@@ -1639,16 +2126,27 @@ export class QuickOnboardPanel extends HTMLElement {
         const areaId = isDraft ? this._editor.areaId : dev.area_id;
         const curName = isDraft ? this._editor.nameByUser : dev.name_by_user || dev.name || dev.id;
 
+        const roomSiblings = areaId
+          ? this._devices
+              .filter((d) => d.id !== dev.id && d.area_id === areaId && !d.disabled_by)
+              .map((d) => (d.name_by_user || d.name || "").trim())
+              .filter((n) => n && !isGenericDeviceName(n))
+              .slice(0, 8)
+          : [];
+
         devicesPayload.push({
           device_id: dev.id,
           current_name: curName,
           area_name: this._getAreaById(areaId)?.name || "",
+          device_role: inferDeviceType(dev, ents, this._hass?.states || {}, this._lang || "zh").noun,
+          room_siblings: roomSiblings,
           manufacturer: dev.manufacturer || "",
           model: dev.model || "",
           entities: ents.map((e) => ({
             entity_id: e.entity_id,
             original_name: e.original_name || "",
             state: this._hass.states?.[e.entity_id]?.state || "",
+            is_relay: isRelayLikeEntity(e, dev, ents, this._hass?.states || {}),
           })),
         });
       }
@@ -1835,6 +2333,21 @@ export class QuickOnboardPanel extends HTMLElement {
     }
     if (this._floors.length > 0) {
       payload.floor_id = this._areaModal.floorId || null;
+    }
+    if (isEdit) {
+      if (this._areaModal.temperatureEntityId !== this._areaModal.origTemperatureEntityId) {
+        payload.temperature_entity_id = this._areaModal.temperatureEntityId || null;
+      }
+      if (this._areaModal.humidityEntityId !== this._areaModal.origHumidityEntityId) {
+        payload.humidity_entity_id = this._areaModal.humidityEntityId || null;
+      }
+    } else {
+      if (this._areaModal.temperatureEntityId) {
+        payload.temperature_entity_id = this._areaModal.temperatureEntityId;
+      }
+      if (this._areaModal.humidityEntityId) {
+        payload.humidity_entity_id = this._areaModal.humidityEntityId;
+      }
     }
 
     try {
@@ -2153,9 +2666,11 @@ export class QuickOnboardPanel extends HTMLElement {
       else if (this._manageModal) this._manageModal = null;
       else if (this._yamlModal) this._yamlModal = null;
       else if (this._editor && !this._saving) {
+        const closingDraft = this._editor;
         this._editor = null;
         this._stopEditorLiveListener();
         this._clearTriggeredEntities();
+        this._restoreEditorTests(closingDraft);
       }
       else return;
       this._render();
@@ -2314,12 +2829,18 @@ export class QuickOnboardPanel extends HTMLElement {
         await this._executeBatchArea(this._batchModal?.areaId || "");
         break;
       case "batch-open-label":
-        this._batchModal = { kind: "label", mode: "add", labels: new Set() };
+        this._batchModal = { kind: "label", mode: "add", target: "entity", labels: new Set() };
         this._render();
         break;
       case "batch-set-label-mode":
         if (this._batchModal) {
           this._batchModal.mode = el.dataset.mode;
+          this._render();
+        }
+        break;
+      case "batch-set-label-target":
+        if (this._batchModal) {
+          this._batchModal.target = el.dataset.target;
           this._render();
         }
         break;
@@ -2333,8 +2854,42 @@ export class QuickOnboardPanel extends HTMLElement {
         break;
       case "batch-submit-label":
         if (this._batchModal) {
-          await this._executeBatchLabels(this._batchModal.mode, this._batchModal.labels);
+          await this._executeBatchLabels(
+            this._batchModal.mode,
+            this._batchModal.labels,
+            this._batchModal.target || "entity"
+          );
         }
+        break;
+      case "batch-open-rename": {
+        const selDevs = this._getBatchRenameDevices();
+        const areaIds = new Set(selDevs.map((d) => d.area_id).filter(Boolean));
+        let defaultAreaName = "";
+        if (areaIds.size === 1) {
+          defaultAreaName = this._getAreaById(Array.from(areaIds)[0])?.name || "";
+        } else if (this._walkAreaId && this._walkAreaId !== "__PICK__") {
+          defaultAreaName = this._getAreaById(this._walkAreaId)?.name || "";
+        }
+        const firstDev = selDevs[0];
+        const firstEnts = firstDev ? this._getDeviceEntities(firstDev.id) : [];
+        const inferred = firstDev
+          ? inferDeviceType(firstDev, firstEnts, this._hass?.states || {}, this._lang || "zh").noun
+          : "";
+        const defaultTpl =
+          defaultAreaName || inferred
+            ? `${defaultAreaName}${inferred}${this._lang === "en" ? " {n}" : "{n}"}`
+            : "";
+        this._batchModal = {
+          kind: "rename",
+          template: defaultTpl,
+          startNum: 1,
+          updateEntityIds: true,
+        };
+        this._render();
+        break;
+      }
+      case "batch-submit-rename":
+        await this._executeBatchRename();
         break;
       case "close-batch-modal":
         this._batchModal = null;
@@ -2387,6 +2942,10 @@ export class QuickOnboardPanel extends HTMLElement {
           aliases: "",
           floorId: "",
           labels: new Set(),
+          temperatureEntityId: "",
+          humidityEntityId: "",
+          origTemperatureEntityId: "",
+          origHumidityEntityId: "",
         };
         this._render();
         break;
@@ -2400,6 +2959,10 @@ export class QuickOnboardPanel extends HTMLElement {
             aliases: (a.aliases || []).join(", "),
             floorId: a.floor_id || "",
             labels: new Set(a.labels || []),
+            temperatureEntityId: a.temperature_entity_id || "",
+            humidityEntityId: a.humidity_entity_id || "",
+            origTemperatureEntityId: a.temperature_entity_id || "",
+            origHumidityEntityId: a.humidity_entity_id || "",
           };
           this._render();
         }
@@ -2515,6 +3078,12 @@ export class QuickOnboardPanel extends HTMLElement {
       case "flash-light":
         await this._flashLight(el.dataset.entityId);
         break;
+      case "hold-light":
+        await this._holdLightOn(el.dataset.entityId);
+        break;
+      case "skip-flash-next":
+        await this._skipAndFlashNext();
+        break;
       case "jog-cover":
         await this._jogCover(el.dataset.entityId);
         break;
@@ -2536,11 +3105,32 @@ export class QuickOnboardPanel extends HTMLElement {
         break;
       case "close-editor":
         if (!this._saving) {
+          const closingDraft = this._editor;
           this._editor = null;
           this._stopEditorLiveListener();
           this._clearTriggeredEntities();
+          await this._restoreEditorTests(closingDraft);
           this._render();
         }
+        break;
+      case "editor-guard-all-relays":
+        this._guardAllRelays();
+        break;
+      case "editor-hide-non-core":
+        this._hideNonCoreEntities();
+        break;
+      case "editor-quick-key":
+        this._applyQuickKeyName(Number(el.dataset.idx), el.dataset.keyLabel);
+        break;
+      case "editor-fix-area-prefix":
+        this._applyAreaPrefixFix(el.dataset.oldArea, el.dataset.newArea);
+        break;
+      case "editor-disable-device":
+        this._promptDisableDevice(el.dataset.deviceId);
+        break;
+      case "editor-set-entity-filter":
+        this._editorEntityFilter = el.dataset.filter || "all";
+        this._render();
         break;
       case "editor-revert-smart":
         this._revertSmartPrefill();
@@ -2731,6 +3321,22 @@ export class QuickOnboardPanel extends HTMLElement {
       case "yaml-import-text":
         if (this._yamlModal) this._yamlModal.importText = el.value;
         break;
+      case "editor-entity-search":
+        this._editorEntitySearch = el.value;
+        this._renderEditorEntitiesOnly();
+        break;
+      case "batch-rename-template":
+        if (this._batchModal?.kind === "rename") {
+          this._batchModal.template = el.value;
+          this._renderBatchRenamePreviewOnly();
+        }
+        break;
+      case "batch-rename-start":
+        if (this._batchModal?.kind === "rename") {
+          this._batchModal.startNum = Math.max(1, Number(el.value) || 1);
+          this._renderBatchRenamePreviewOnly();
+        }
+        break;
       default:
         break;
     }
@@ -2750,8 +3356,16 @@ export class QuickOnboardPanel extends HTMLElement {
         this._integrationFilter = el.value;
         this._render();
         break;
+      case "hub-filter":
+        this._hubFilter = el.value;
+        this._render();
+        break;
       case "model-filter":
         this._modelFilter = el.value;
+        this._render();
+        break;
+      case "sort-by":
+        this._sortBy = el.value;
         this._render();
         break;
       case "group-by":
@@ -2765,6 +3379,18 @@ export class QuickOnboardPanel extends HTMLElement {
         break;
       case "area-floor":
         if (this._areaModal) this._areaModal.floorId = el.value;
+        break;
+      case "area-temp-sensor":
+        if (this._areaModal) this._areaModal.temperatureEntityId = el.value;
+        break;
+      case "area-hum-sensor":
+        if (this._areaModal) this._areaModal.humidityEntityId = el.value;
+        break;
+      case "batch-rename-update-ids":
+        if (this._batchModal?.kind === "rename") {
+          this._batchModal.updateEntityIds = el.checked;
+          this._renderBatchRenamePreviewOnly();
+        }
         break;
       case "ai-agent-select":
         if (this._aiModal) {
@@ -2938,8 +3564,12 @@ export class QuickOnboardPanel extends HTMLElement {
     const needs = this._isDeviceNeedsSetup(device);
     const area = this._getAreaById(device.area_id);
     const caps = this._getDeviceQuickCaps(device.id);
-    const cat = getDeviceCategory(caps.ents, this._hass?.states);
+    const cat = getDeviceCategory(caps.ents, this._hass?.states, device);
+    const isHub = isHubBridgeDevice(device, this._devices, caps.ents, this._hass?.states);
     const liveBadges = this._getDeviceLiveBadges(caps.ents);
+    if (isHub) {
+      liveBadges.unshift({ text: t.hubBridgeBadge, cls: "info", iconName: "hub" });
+    }
     const entitySummary = this._formatEntitySummary(caps.ents);
     const isSelected = this._selectedIds.has(device.id);
 
@@ -2961,13 +3591,20 @@ export class QuickOnboardPanel extends HTMLElement {
 
     const quickButtons = [];
     const isSwitchOrRemoteOnly =
-      !caps.lights[0] && !caps.covers[0] && (caps.switches.length > 0 || caps.events.length > 0);
+      caps.isWallSwitch ||
+      (!caps.lights[0] &&
+        !caps.covers[0] &&
+        (caps.relays.length > 0 || caps.switches.length > 0 || caps.events.length > 0));
     if (caps.lights[0]) {
       const lid = caps.lights[0].entity_id;
-      const active = this._activeTests.has(lid);
+      const isHeld = this._heldLightIds.has(lid);
+      const active = this._activeTests.has(lid) && !isHeld;
       quickButtons.push(
         `<button class="qo-btn qo-btn-sm ${active ? "qo-btn-warn" : "qo-btn-tonal"}" data-action="flash-light" data-entity-id="${escapeHtml(lid)}">${icon(active ? "undo" : "bolt")}${
           active ? escapeHtml(t.flashing) : escapeHtml(t.flashLight(this._flashSeconds))
+        }</button>`,
+        `<button class="qo-btn qo-btn-sm ${isHeld ? "qo-btn-warn" : "qo-btn-ghost"}" data-action="hold-light" data-entity-id="${escapeHtml(lid)}">${icon(isHeld ? "undo" : "pin")}${
+          isHeld ? escapeHtml(t.holdingLight) : escapeHtml(t.holdLightOn)
         }</button>`
       );
     }
@@ -2981,8 +3618,9 @@ export class QuickOnboardPanel extends HTMLElement {
         `<button class="qo-btn qo-btn-sm ${this._liveEnabled ? "qo-btn-live-on" : "qo-btn-tonal"}" data-action="start-live-catch">${icon("radio")}${escapeHtml(t.catchSwitchBtn)}</button>`
       );
     }
-    if (caps.switches[0] && !caps.lights[0] && !caps.covers[0]) {
-      const swId = caps.switches[0].entity_id;
+    const primaryRelay = caps.relays[0] || caps.switches[0];
+    if (primaryRelay && !caps.lights[0] && !caps.covers[0]) {
+      const swId = primaryRelay.entity_id;
       const swActive = this._activeTests.has(swId);
       quickButtons.push(
         `<button class="qo-btn qo-btn-sm qo-btn-warn" data-action="test-switch" data-entity-id="${escapeHtml(swId)}" data-name="${escapeHtml(displayName)}">${icon(swActive ? "undo" : "warn")}${
@@ -3138,17 +3776,203 @@ export class QuickOnboardPanel extends HTMLElement {
 
   // -------------------- Modals Render --------------------
 
+  _renderEditorEntityRowHtml(draft, { ent, idx }) {
+    const t = this._t;
+    const lang = this._lang === "en" ? "en" : "zh";
+    const dev = draft.originalDevice;
+    const states = this._hass?.states || {};
+    const domain = getDomain(ent.origEntityId);
+    const st = states[ent.origEntityId];
+    const stInfo =
+      st || domain === "button"
+        ? formatEntityState({
+            domain,
+            state: st?.state,
+            attributes: st?.attributes,
+            isIdentify: ent.isIdentify,
+            lang,
+          })
+        : null;
+    const effectiveHidden = ent.isIdentify && draft.autoHideIdentify ? true : ent.hidden;
+    const idReadonly = draft.entityIdLocked || draft.strategy === "keep" || ent.disabled;
+    const trigInfo = this._triggeredEntities.get(ent.origEntityId) || null;
+    const isRelay = isRelayLikeEntity(ent, dev, draft.entities, states);
+
+    let inlineBtns = "";
+    if (isRelay) {
+      const swActive = this._activeTests.has(ent.origEntityId);
+      inlineBtns = `
+        <button class="qo-btn qo-btn-sm qo-btn-warn" data-action="test-switch" data-entity-id="${escapeHtml(ent.origEntityId)}" data-name="${escapeHtml(ent.name || draft.nameByUser)}">${icon(swActive ? "undo" : "warn")}${
+          swActive ? escapeHtml(t.flashing) : escapeHtml(t.testSwitch(this._flashSeconds))
+        }</button>
+        <button class="qo-btn qo-btn-sm qo-btn-success" data-action="editor-always-on-guard" data-idx="${idx}">${icon("shield")}${escapeHtml(t.alwaysOnGuard)}</button>`;
+    } else if (domain === "light") {
+      const isHeld = this._heldLightIds.has(ent.origEntityId);
+      const active = this._activeTests.has(ent.origEntityId) && !isHeld;
+      inlineBtns = `
+        <button class="qo-btn qo-btn-sm ${active ? "qo-btn-warn" : "qo-btn-tonal"}" data-action="flash-light" data-entity-id="${escapeHtml(ent.origEntityId)}">${icon(active ? "undo" : "bolt")}${
+          active ? escapeHtml(t.flashing) : escapeHtml(t.flashLight(this._flashSeconds))
+        }</button>
+        <button class="qo-btn qo-btn-sm ${isHeld ? "qo-btn-warn" : "qo-btn-ghost"}" data-action="hold-light" data-entity-id="${escapeHtml(ent.origEntityId)}">${icon(isHeld ? "undo" : "pin")}${
+          isHeld ? escapeHtml(t.holdingLight) : escapeHtml(t.holdLightOn)
+        }</button>`;
+    } else if (domain === "cover") {
+      inlineBtns = `<button class="qo-btn qo-btn-sm qo-btn-tonal" data-action="jog-cover" data-entity-id="${escapeHtml(ent.origEntityId)}">${icon("cover")}${escapeHtml(t.jogCover)}</button>`;
+    } else if (domain === "button") {
+      inlineBtns = `<button class="qo-btn qo-btn-sm" data-action="press-identify" data-entity-id="${escapeHtml(ent.origEntityId)}">${icon(ent.isIdentify ? "bell" : "buttonPress")}${escapeHtml(ent.isIdentify ? t.identify : t.pressButton)}</button>`;
+    }
+
+    const quickKeysHtml =
+      domain === "event" && !ent.disabled
+        ? `<div class="qo-quick-keys">
+            ${[t.quickKeyLeft, t.quickKeyCenter, t.quickKeyRight, t.quickKeySingle]
+              .map(
+                (label) =>
+                  `<button type="button" class="qo-key-chip" data-action="editor-quick-key" data-idx="${idx}" data-key-label="${escapeHtml(label)}">${escapeHtml(label)}</button>`
+              )
+              .join("")}
+          </div>`
+        : "";
+
+    return `
+      <div class="qo-entity-card ${effectiveHidden ? "is-hidden" : ""} ${trigInfo ? "is-triggered" : ""}" data-entity-card="${escapeHtml(ent.origEntityId)}">
+        <div class="qo-entity-top">
+          <div class="qo-entity-title">
+            <span class="qo-domain-pill ${getDomainTintClass(domain)}">
+              ${icon(getDomainIcon(domain, ent.isIdentify), "qo-ic qo-ic-sm")}
+              <span>${escapeHtml(getDomainLabel(domain, lang))}</span>
+            </span>
+            ${
+              stInfo
+                ? `<span class="qo-state-pill ${escapeHtml(stInfo.tone)}" data-live-state="${escapeHtml(ent.origEntityId)}" data-is-identify="${ent.isIdentify ? "1" : ""}">
+                    ${stInfo.iconName ? icon(stInfo.iconName, "qo-ic qo-ic-sm") : ""}
+                    <span>${escapeHtml(stInfo.text)}</span>
+                  </span>`
+                : ""
+            }
+            <span class="qo-trigger-slot">
+              ${
+                trigInfo
+                  ? `<span class="qo-trigger-badge">${icon("sparkles", "qo-ic qo-ic-sm")}<span>${escapeHtml(t.justTriggered(trigInfo.detail))}</span></span>`
+                  : ""
+              }
+            </span>
+          </div>
+          <div class="qo-card-quick">${inlineBtns}</div>
+        </div>
+
+        <div class="qo-entity-grid">
+          <div class="qo-field">
+            <label class="qo-label">${icon("edit", "qo-ic qo-ic-sm")}${escapeHtml(t.entityNameLabel)}</label>
+            <input class="qo-input" type="text" data-field="editor-entity-name" data-idx="${idx}"
+              value="${escapeHtml(ent.name)}"
+              placeholder="${escapeHtml(draft.isSinglePrimary && !ent.isIdentify ? t.entityNamePlaceholderSingle : t.entityNamePlaceholderMulti)}"
+              ${ent.disabled ? "disabled" : ""} />
+            ${quickKeysHtml}
+          </div>
+          <div class="qo-field">
+            <label class="qo-label">${icon(idReadonly ? "lock" : "hash", "qo-ic qo-ic-sm")}${escapeHtml(t.entityIdLabel)}</label>
+            <input class="qo-input" type="text" data-field="editor-entity-id" data-idx="${idx}"
+              value="${escapeHtml(ent.newEntityId)}" ${idReadonly ? "disabled" : ""} />
+          </div>
+        </div>
+
+        <div class="qo-field">
+          <label class="qo-label">${icon("message", "qo-ic qo-ic-sm")}${escapeHtml(t.aliasesLabel)}</label>
+          <input class="qo-input" type="text" data-field="editor-entity-aliases" data-idx="${idx}"
+            value="${escapeHtml(ent.aliasesText)}" placeholder="${escapeHtml(t.aliasesPlaceholder)}"
+            ${ent.disabled ? "disabled" : ""} />
+        </div>
+
+        <div class="qo-entity-toggles">
+          ${
+            this._exposeApiSupported
+              ? this._renderToggleSwitch({
+                  field: "editor-entity-assist",
+                  idx,
+                  checked: ent.assistExpose && !effectiveHidden,
+                  disabled: effectiveHidden || ent.disabled,
+                  label: escapeHtml(t.assistExpose),
+                  iconOn: "mic",
+                  iconOff: "micOff",
+                  showStateBadge: true,
+                })
+              : ""
+          }
+          ${this._renderToggleSwitch({
+            field: "editor-entity-hidden",
+            idx,
+            checked: effectiveHidden,
+            disabled: (ent.isIdentify && draft.autoHideIdentify) || ent.disabled,
+            label: escapeHtml(t.hiddenToggle),
+            iconOn: "eyeOff",
+            iconOff: "eye",
+            showStateBadge: true,
+          })}
+        </div>
+
+        ${
+          this._labels.length > 0
+            ? `<div class="qo-tags-row">${this._renderLabelChips(ent.labels, "editor-toggle-entity-label", `data-idx="${idx}"`)}</div>`
+            : ""
+        }
+      </div>`;
+  }
+
+  _getEditorFilteredNormalEntities(draft) {
+    const normalActive = draft.entities
+      .map((ent, idx) => ({ ent, idx }))
+      .filter(({ ent }) => !ent.disabled && !ent.isIdentify);
+    const filter = this._editorEntityFilter || "all";
+    const q = (this._editorEntitySearch || "").trim().toLowerCase();
+
+    return normalActive.filter(({ ent }) => {
+      const dom = getDomain(ent.origEntityId);
+      if (filter === "core") {
+        if (!CORE_CONTROLLABLE_DOMAINS.includes(dom) && dom !== "camera") return false;
+      } else if (filter === "events") {
+        if (dom !== "event" && dom !== "button" && !(dom === "sensor" && /_action$/i.test(ent.origEntityId))) {
+          return false;
+        }
+      } else if (filter === "sensors") {
+        if (!["sensor", "binary_sensor", "number", "select", "text", "update"].includes(dom)) return false;
+      } else if (filter === "hidden") {
+        if (!ent.hidden) return false;
+      }
+      if (q) {
+        const hay = `${ent.origEntityId} ${ent.newEntityId} ${ent.name} ${ent.originalName}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }
+
+  _renderEditorEntitiesListHtml(draft) {
+    const items = this._getEditorFilteredNormalEntities(draft);
+    if (items.length === 0) {
+      return `<div class="qo-empty" style="padding:20px;">${escapeHtml(this._t.noDevices)}</div>`;
+    }
+    return items.map((item) => this._renderEditorEntityRowHtml(draft, item)).join("");
+  }
+
+  _renderEditorEntitiesOnly() {
+    if (!this._editor || !this.shadowRoot) return;
+    const slot = this.shadowRoot.querySelector("#qo-editor-entity-list");
+    if (slot) slot.innerHTML = this._renderEditorEntitiesListHtml(this._editor);
+  }
+
   _renderEditorModalHtml() {
     const draft = this._editor;
     if (!draft) return "";
     const t = this._t;
     const dev = draft.originalDevice;
+    const states = this._hass?.states || {};
     const caps = this._getDeviceQuickCaps(dev.id);
     const allIndexed = draft.entities.map((ent, idx) => ({ ent, idx }));
     const normalActiveEntities = allIndexed.filter(({ ent }) => !ent.disabled && !ent.isIdentify);
     const identifyEntities = allIndexed.filter(({ ent }) => !ent.disabled && ent.isIdentify);
     const disabledEntities = allIndexed.filter(({ ent }) => ent.disabled);
-    const primaryEntObj = pickPrimaryEntity(draft.entities, this._hass?.states);
+    const primaryEntObj = pickPrimaryEntity(draft.entities, states);
     const primaryItem =
       (primaryEntObj && normalActiveEntities.find(({ ent }) => ent === primaryEntObj)) ||
       normalActiveEntities[0] ||
@@ -3161,10 +3985,14 @@ export class QuickOnboardPanel extends HTMLElement {
     const headerQuick = [];
     if (caps.lights[0]) {
       const lid = caps.lights[0].entity_id;
-      const active = this._activeTests.has(lid);
+      const isHeld = this._heldLightIds.has(lid);
+      const active = this._activeTests.has(lid) && !isHeld;
       headerQuick.push(
         `<button class="qo-btn qo-btn-sm ${active ? "qo-btn-warn" : "qo-btn-tonal"}" data-action="flash-light" data-entity-id="${escapeHtml(lid)}">${icon(active ? "undo" : "bolt")}${
           active ? escapeHtml(t.flashing) : escapeHtml(t.flashLight(this._flashSeconds))
+        }</button>`,
+        `<button class="qo-btn qo-btn-sm ${isHeld ? "qo-btn-warn" : "qo-btn-ghost"}" data-action="hold-light" data-entity-id="${escapeHtml(lid)}">${icon(isHeld ? "undo" : "pin")}${
+          isHeld ? escapeHtml(t.holdingLight) : escapeHtml(t.holdLightOn)
         }</button>`
       );
     }
@@ -3174,9 +4002,13 @@ export class QuickOnboardPanel extends HTMLElement {
       );
     }
     const isSwitchOrRemoteDev =
-      !caps.lights[0] && !caps.covers[0] && (caps.switches.length > 0 || caps.events.length > 0);
-    if (caps.switches[0] && !caps.lights[0] && !caps.covers[0]) {
-      const swId = caps.switches[0].entity_id;
+      caps.isWallSwitch ||
+      (!caps.lights[0] &&
+        !caps.covers[0] &&
+        (caps.relays.length > 0 || caps.switches.length > 0 || caps.events.length > 0));
+    const headerRelay = caps.relays[0] || caps.switches[0];
+    if (headerRelay && !caps.lights[0] && !caps.covers[0]) {
+      const swId = headerRelay.entity_id;
       const swActive = this._activeTests.has(swId);
       headerQuick.push(
         `<button class="qo-btn qo-btn-sm qo-btn-warn" data-action="test-switch" data-entity-id="${escapeHtml(swId)}" data-name="${escapeHtml(draft.nameByUser || dev.name || swId)}">${icon(swActive ? "undo" : "warn")}${
@@ -3190,132 +4022,39 @@ export class QuickOnboardPanel extends HTMLElement {
       );
     }
 
-    const renderEntityRow = ({ ent, idx }) => {
-      const lang = this._lang === "en" ? "en" : "zh";
-      const domain = getDomain(ent.origEntityId);
-      const st = this._hass?.states?.[ent.origEntityId];
-      const stInfo =
-        st || domain === "button"
-          ? formatEntityState({
-              domain,
-              state: st?.state,
-              attributes: st?.attributes,
-              isIdentify: ent.isIdentify,
-              lang,
-            })
-          : null;
-      const effectiveHidden = ent.isIdentify && draft.autoHideIdentify ? true : ent.hidden;
-      const idReadonly = draft.entityIdLocked || draft.strategy === "keep" || ent.disabled;
-      const trigInfo = this._triggeredEntities.get(ent.origEntityId) || null;
+    const curArea = this._getAreaById(draft.areaId);
+    const areaMismatch = curArea
+      ? detectAreaNameMismatch(draft.nameByUser, curArea.name, this._areas)
+      : null;
 
-      let inlineBtns = "";
-      if (domain === "light") {
-        const active = this._activeTests.has(ent.origEntityId);
-        inlineBtns = `<button class="qo-btn qo-btn-sm ${active ? "qo-btn-warn" : "qo-btn-tonal"}" data-action="flash-light" data-entity-id="${escapeHtml(ent.origEntityId)}">${icon(active ? "undo" : "bolt")}${
-          active ? escapeHtml(t.flashing) : escapeHtml(t.flashLight(this._flashSeconds))
-        }</button>`;
-      } else if (domain === "cover") {
-        inlineBtns = `<button class="qo-btn qo-btn-sm qo-btn-tonal" data-action="jog-cover" data-entity-id="${escapeHtml(ent.origEntityId)}">${icon("cover")}${escapeHtml(t.jogCover)}</button>`;
-      } else if (domain === "button") {
-        inlineBtns = `<button class="qo-btn qo-btn-sm" data-action="press-identify" data-entity-id="${escapeHtml(ent.origEntityId)}">${icon(ent.isIdentify ? "bell" : "buttonPress")}${escapeHtml(ent.isIdentify ? t.identify : t.pressButton)}</button>`;
-      } else if (domain === "switch") {
-        const swActive = this._activeTests.has(ent.origEntityId);
-        inlineBtns = `
-          <button class="qo-btn qo-btn-sm qo-btn-warn" data-action="test-switch" data-entity-id="${escapeHtml(ent.origEntityId)}" data-name="${escapeHtml(ent.name || draft.nameByUser)}">${icon(swActive ? "undo" : "warn")}${
-            swActive ? escapeHtml(t.flashing) : escapeHtml(t.testSwitch(this._flashSeconds))
-          }</button>
-          <button class="qo-btn qo-btn-sm qo-btn-success" data-action="editor-always-on-guard" data-idx="${idx}">${icon("shield")}${escapeHtml(t.alwaysOnGuard)}</button>`;
-      }
+    const relayItems = normalActiveEntities.filter(({ ent }) =>
+      isRelayLikeEntity(ent, dev, draft.entities, states)
+    );
+    const showGuardAllRelays =
+      relayItems.length >= 2 || (caps.isWallSwitch && relayItems.length >= 1);
+    const nonCoreCount = normalActiveEntities.filter(({ ent }) =>
+      this._isNonCoreSecondaryEntity(ent)
+    ).length;
 
-      return `
-        <div class="qo-entity-card ${effectiveHidden ? "is-hidden" : ""} ${trigInfo ? "is-triggered" : ""}" data-entity-card="${escapeHtml(ent.origEntityId)}">
-          <div class="qo-entity-top">
-            <div class="qo-entity-title">
-              <span class="qo-domain-pill ${getDomainTintClass(domain)}">
-                ${icon(getDomainIcon(domain, ent.isIdentify), "qo-ic qo-ic-sm")}
-                <span>${escapeHtml(getDomainLabel(domain, lang))}</span>
-              </span>
-              ${
-                stInfo
-                  ? `<span class="qo-state-pill ${escapeHtml(stInfo.tone)}" data-live-state="${escapeHtml(ent.origEntityId)}" data-is-identify="${ent.isIdentify ? "1" : ""}">
-                      ${stInfo.iconName ? icon(stInfo.iconName, "qo-ic qo-ic-sm") : ""}
-                      <span>${escapeHtml(stInfo.text)}</span>
-                    </span>`
-                  : ""
-              }
-              <span class="qo-trigger-slot">
-                ${
-                  trigInfo
-                    ? `<span class="qo-trigger-badge">${icon("sparkles", "qo-ic qo-ic-sm")}<span>${escapeHtml(t.justTriggered(trigInfo.detail))}</span></span>`
-                    : ""
-                }
-              </span>
-            </div>
-            <div class="qo-card-quick">${inlineBtns}</div>
-          </div>
-
-          <div class="qo-entity-grid">
-            <div class="qo-field">
-              <label class="qo-label">${icon("edit", "qo-ic qo-ic-sm")}${escapeHtml(t.entityNameLabel)}</label>
-              <input class="qo-input" type="text" data-field="editor-entity-name" data-idx="${idx}"
-                value="${escapeHtml(ent.name)}"
-                placeholder="${escapeHtml(draft.isSinglePrimary && !ent.isIdentify ? t.entityNamePlaceholderSingle : t.entityNamePlaceholderMulti)}"
-                ${ent.disabled ? "disabled" : ""} />
-            </div>
-            <div class="qo-field">
-              <label class="qo-label">${icon(idReadonly ? "lock" : "hash", "qo-ic qo-ic-sm")}${escapeHtml(t.entityIdLabel)}</label>
-              <input class="qo-input" type="text" data-field="editor-entity-id" data-idx="${idx}"
-                value="${escapeHtml(ent.newEntityId)}" ${idReadonly ? "disabled" : ""} />
-            </div>
-          </div>
-
-          <div class="qo-field">
-            <label class="qo-label">${icon("message", "qo-ic qo-ic-sm")}${escapeHtml(t.aliasesLabel)}</label>
-            <input class="qo-input" type="text" data-field="editor-entity-aliases" data-idx="${idx}"
-              value="${escapeHtml(ent.aliasesText)}" placeholder="${escapeHtml(t.aliasesPlaceholder)}"
-              ${ent.disabled ? "disabled" : ""} />
-          </div>
-
-          <div class="qo-entity-toggles">
-            ${
-              this._exposeApiSupported
-                ? this._renderToggleSwitch({
-                    field: "editor-entity-assist",
-                    idx,
-                    checked: ent.assistExpose && !effectiveHidden,
-                    disabled: effectiveHidden || ent.disabled,
-                    label: escapeHtml(t.assistExpose),
-                    iconOn: "mic",
-                    iconOff: "micOff",
-                    showStateBadge: true,
-                  })
-                : ""
-            }
-            ${this._renderToggleSwitch({
-              field: "editor-entity-hidden",
-              idx,
-              checked: effectiveHidden,
-              disabled: (ent.isIdentify && draft.autoHideIdentify) || ent.disabled,
-              label: escapeHtml(t.hiddenToggle),
-              iconOn: "eyeOff",
-              iconOff: "eye",
-              showStateBadge: true,
-            })}
-          </div>
-
-          ${
-            this._labels.length > 0
-              ? `<div class="qo-tags-row">${this._renderLabelChips(ent.labels, "editor-toggle-entity-label", `data-idx="${idx}"`)}</div>`
-              : ""
-          }
-        </div>`;
-    };
+    const showEntityFilterBar = normalActiveEntities.length > 6;
+    const countCore = normalActiveEntities.filter(({ ent }) => {
+      const dom = getDomain(ent.origEntityId);
+      return CORE_CONTROLLABLE_DOMAINS.includes(dom) || dom === "camera";
+    }).length;
+    const countEvents = normalActiveEntities.filter(({ ent }) => {
+      const dom = getDomain(ent.origEntityId);
+      return dom === "event" || dom === "button" || (dom === "sensor" && /_action$/i.test(ent.origEntityId));
+    }).length;
+    const countSensors = normalActiveEntities.filter(({ ent }) =>
+      ["sensor", "binary_sensor", "number", "select", "text", "update"].includes(getDomain(ent.origEntityId))
+    ).length;
+    const countHidden = normalActiveEntities.filter(({ ent }) => ent.hidden).length;
 
     const currentList = this._getFilteredDevices();
     const hasNextLight = currentList.some(
       (d) => d.id !== draft.deviceId && this._isDeviceNeedsSetup(d) && this._getDeviceQuickCaps(d.id).lights.length > 0
     );
-    const devCat = getDeviceCategory(caps.ents, this._hass?.states);
+    const devCat = getDeviceCategory(caps.ents, states, dev);
 
     return `
       <div class="qo-backdrop">
@@ -3384,6 +4123,18 @@ export class QuickOnboardPanel extends HTMLElement {
                       : ""
                   }
                 </div>
+                ${
+                  areaMismatch && curArea
+                    ? `<div class="qo-prefix-bar">
+                        <span>${icon("warn", "qo-ic qo-ic-sm")} ${escapeHtml(t.auditRuleAreaMismatch)}</span>
+                        <button type="button" class="qo-btn qo-btn-primary qo-btn-sm" data-action="editor-fix-area-prefix"
+                          data-old-area="${escapeHtml(areaMismatch.matchedAreaName)}"
+                          data-new-area="${escapeHtml(curArea.name)}">
+                          ${icon("wrench", "qo-ic qo-ic-sm")}${escapeHtml(t.areaPrefixFixBtn(areaMismatch.matchedAreaName, curArea.name))}
+                        </button>
+                      </div>`
+                    : ""
+                }
               </div>
 
               ${
@@ -3413,7 +4164,7 @@ export class QuickOnboardPanel extends HTMLElement {
                           : ""
                       }
                       ${
-                        getDomain(primaryItem.ent.origEntityId) === "switch"
+                        isRelayLikeEntity(primaryItem.ent, dev, draft.entities, states)
                           ? `<button type="button" class="qo-btn qo-btn-sm qo-btn-success" data-action="editor-always-on-guard" data-idx="${primaryItem.idx}">${icon("shield")}${escapeHtml(t.alwaysOnGuard)}</button>`
                           : ""
                       }
@@ -3435,6 +4186,7 @@ export class QuickOnboardPanel extends HTMLElement {
                   ? `<div class="qo-field">
                       <label class="qo-label">${icon("tag", "qo-ic qo-ic-sm")}${escapeHtml(t.deviceLabelsLabel)}</label>
                       <div class="qo-tags-row">${this._renderLabelChips(draft.deviceLabels, "editor-toggle-device-label")}</div>
+                      <div class="qo-hint">${escapeHtml(t.deviceLabelsHint)}</div>
                     </div>`
                   : ""
               }
@@ -3475,6 +4227,23 @@ export class QuickOnboardPanel extends HTMLElement {
                     }
 
                     ${
+                      showGuardAllRelays || nonCoreCount > 0
+                        ? `<div class="qo-card-quick">
+                            ${
+                              showGuardAllRelays
+                                ? `<button type="button" class="qo-btn qo-btn-sm qo-btn-success" data-action="editor-guard-all-relays">${icon("shield")}${escapeHtml(t.guardAllRelaysBtn(relayItems.length))}</button>`
+                                : ""
+                            }
+                            ${
+                              nonCoreCount > 0
+                                ? `<button type="button" class="qo-btn qo-btn-sm qo-btn-tonal" data-action="editor-hide-non-core">${icon("eyeOff")}${escapeHtml(t.hideNonCoreBtn(nonCoreCount))}</button>`
+                                : ""
+                            }
+                          </div>`
+                        : ""
+                    }
+
+                    ${
                       identifyEntities.length > 0
                         ? this._renderToggleSwitch({
                             field: "editor-auto-hide-identify",
@@ -3487,7 +4256,28 @@ export class QuickOnboardPanel extends HTMLElement {
                         : ""
                     }
 
-                    ${normalActiveEntities.map(renderEntityRow).join("")}
+                    ${
+                      showEntityFilterBar
+                        ? `<div class="qo-ent-toolbar">
+                            <div class="qo-ent-filter-row">
+                              <div class="qo-pill-bar">
+                                <button type="button" class="qo-filter-pill ${this._editorEntityFilter === "all" ? "active" : ""}" data-action="editor-set-entity-filter" data-filter="all">${escapeHtml(t.entityFilterAll)} (${normalActiveEntities.length})</button>
+                                ${countCore > 0 ? `<button type="button" class="qo-filter-pill ${this._editorEntityFilter === "core" ? "active" : ""}" data-action="editor-set-entity-filter" data-filter="core">${escapeHtml(t.entityFilterCore)} (${countCore})</button>` : ""}
+                                ${countEvents > 0 ? `<button type="button" class="qo-filter-pill ${this._editorEntityFilter === "events" ? "active" : ""}" data-action="editor-set-entity-filter" data-filter="events">${escapeHtml(t.entityFilterEvents)} (${countEvents})</button>` : ""}
+                                ${countSensors > 0 ? `<button type="button" class="qo-filter-pill ${this._editorEntityFilter === "sensors" ? "active" : ""}" data-action="editor-set-entity-filter" data-filter="sensors">${escapeHtml(t.entityFilterSensors)} (${countSensors})</button>` : ""}
+                                ${countHidden > 0 ? `<button type="button" class="qo-filter-pill ${this._editorEntityFilter === "hidden" ? "active" : ""}" data-action="editor-set-entity-filter" data-filter="hidden">${escapeHtml(t.entityFilterHidden)} (${countHidden})</button>` : ""}
+                              </div>
+                            </div>
+                            <input class="qo-input" type="search" data-field="editor-entity-search"
+                              value="${escapeHtml(this._editorEntitySearch)}"
+                              placeholder="${escapeHtml(t.entitySearchPlaceholder)}" />
+                          </div>`
+                        : ""
+                    }
+
+                    <div id="qo-editor-entity-list" style="display:flex;flex-direction:column;gap:10px;">
+                      ${this._renderEditorEntitiesListHtml(draft)}
+                    </div>
 
                     ${
                       identifyEntities.length > 0
@@ -3497,7 +4287,7 @@ export class QuickOnboardPanel extends HTMLElement {
                               ${escapeHtml(this._showIdentifyEntities ? t.hideIdentifyEntities : t.showIdentifyEntities(identifyEntities.length))}
                             </button>
                           </div>
-                          ${this._showIdentifyEntities ? identifyEntities.map(renderEntityRow).join("") : ""}`
+                          ${this._showIdentifyEntities ? identifyEntities.map((it) => this._renderEditorEntityRowHtml(draft, it)).join("") : ""}`
                         : ""
                     }
 
@@ -3509,7 +4299,7 @@ export class QuickOnboardPanel extends HTMLElement {
                               ${escapeHtml(this._showDisabledEntities ? t.hideDisabled : t.showDisabled(disabledEntities.length))}
                             </button>
                           </div>
-                          ${this._showDisabledEntities ? disabledEntities.map(renderEntityRow).join("") : ""}`
+                          ${this._showDisabledEntities ? disabledEntities.map((it) => this._renderEditorEntityRowHtml(draft, it)).join("") : ""}`
                         : ""
                     }
                   </div>`
@@ -3518,9 +4308,14 @@ export class QuickOnboardPanel extends HTMLElement {
           </div>
 
           <div class="qo-sheet-footer">
-            <button type="button" class="qo-btn qo-btn-ghost" data-action="close-editor" ${this._saving ? "disabled" : ""}>
-              ${escapeHtml(t.cancel)}
-            </button>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="qo-btn qo-btn-ghost" data-action="close-editor" ${this._saving ? "disabled" : ""}>
+                ${escapeHtml(t.cancel)}
+              </button>
+              <button type="button" class="qo-btn qo-btn-sm qo-btn-danger-soft" data-action="editor-disable-device" data-device-id="${escapeHtml(draft.deviceId)}" ${this._saving ? "disabled" : ""}>
+                ${icon("ban", "qo-ic qo-ic-sm")}${escapeHtml(t.disableDeviceBtn)}
+              </button>
+            </div>
             <div class="qo-footer-right">
               <button type="button" class="qo-btn" data-action="save-close" ${this._saving ? "disabled" : ""}>
                 ${icon("check")}${escapeHtml(this._saving ? t.saving : t.save)}
@@ -3530,7 +4325,10 @@ export class QuickOnboardPanel extends HTMLElement {
               </button>
               ${
                 hasNextLight
-                  ? `<button type="button" class="qo-btn qo-btn-warn" data-action="save-flash-next" ${this._saving ? "disabled" : ""}>
+                  ? `<button type="button" class="qo-btn qo-btn-ghost" data-action="skip-flash-next" ${this._saving ? "disabled" : ""}>
+                      ${icon("skip")}${escapeHtml(t.skipFlashNext)}
+                    </button>
+                    <button type="button" class="qo-btn qo-btn-warn" data-action="save-flash-next" ${this._saving ? "disabled" : ""}>
                       ${icon("bolt")}${escapeHtml(t.saveFlashNext)}
                     </button>`
                   : ""
@@ -3615,7 +4413,9 @@ export class QuickOnboardPanel extends HTMLElement {
     const sevTable = SEVERITY_META[lang];
     const res = this._auditResult;
     const ruleMeta = {
+      unprotected_relay: { title: t.auditRuleUnprotectedRelay, desc: t.auditRuleUnprotectedRelayDesc },
       risky_assist: { title: t.auditRuleAssist, desc: t.auditRuleAssistDesc },
+      area_mismatch: { title: t.auditRuleAreaMismatch, desc: t.auditRuleAreaMismatchDesc },
       unhidden_identify: { title: t.auditRuleIdentify, desc: t.auditRuleIdentifyDesc },
       redundant_name: { title: t.auditRuleRedundant, desc: t.auditRuleRedundantDesc },
       duplicate_name: { title: t.auditRuleDuplicate, desc: t.auditRuleDuplicateDesc },
@@ -3660,12 +4460,13 @@ export class QuickOnboardPanel extends HTMLElement {
                           <div class="qo-audit-items">
                             ${cat.items
                               .slice(0, 14)
-                              .map(
-                                (it) =>
-                                  `<button type="button" class="qo-audit-chip" data-action="audit-open-device" data-device-id="${escapeHtml(it.deviceId)}">${escapeHtml(it.deviceName)}${
-                                    typeof it.battery === "number" ? ` (${it.battery}%)` : ""
-                                  }</button>`
-                              )
+                              .map((it) => {
+                                const label =
+                                  cat.id === "area_mismatch" && it.areaName
+                                    ? t.auditAreaMismatchChip(it.deviceName, it.areaName)
+                                    : `${it.deviceName}${typeof it.battery === "number" ? ` (${it.battery}%)` : ""}`;
+                                return `<button type="button" class="qo-audit-chip" data-action="audit-open-device" data-device-id="${escapeHtml(it.deviceId)}">${escapeHtml(label)}</button>`;
+                              })
                               .join("")}
                           </div>
                         </div>`;
@@ -3752,6 +4553,45 @@ export class QuickOnboardPanel extends HTMLElement {
       </div>`;
   }
 
+  _renderBatchRenamePreviewHtml() {
+    const t = this._t;
+    const plan = this._computeBatchRenamePlan();
+    if (plan.length === 0) return "";
+    const showIds = Boolean(this._batchModal?.updateEntityIds);
+    return `
+      <div class="qo-field">
+        <label class="qo-label">${escapeHtml(t.batchRenamePreviewTitle(plan.length))}</label>
+        <div class="qo-rename-preview">
+          ${plan
+            .map(
+              (item) => `
+              <div class="qo-rename-row">
+                <div><span style="color:var(--qo-muted);">${escapeHtml(item.oldName || item.deviceId)}</span> → <strong>${escapeHtml(item.newName)}</strong></div>
+                ${
+                  showIds && item.entityRenames.length > 0
+                    ? `<div class="qo-rename-sub">${escapeHtml(
+                        item.entityRenames
+                          .slice(0, 2)
+                          .map((r) => `${r.origEntityId} → ${r.newEntityId}`)
+                          .join(" · ")
+                      )}${item.entityRenames.length > 2 ? ` (+${item.entityRenames.length - 2})` : ""}</div>`
+                    : ""
+                }
+              </div>`
+            )
+            .join("")}
+        </div>
+      </div>`;
+  }
+
+  _renderBatchRenamePreviewOnly() {
+    if (!this.shadowRoot || this._batchModal?.kind !== "rename") return;
+    const slot = this.shadowRoot.querySelector("#qo-batch-rename-preview");
+    if (slot) slot.innerHTML = this._renderBatchRenamePreviewHtml();
+    const applyBtn = this.shadowRoot.querySelector('[data-action="batch-submit-rename"]');
+    if (applyBtn) applyBtn.disabled = !this._batchModal.template.trim();
+  }
+
   _renderBatchModalHtml() {
     const m = this._batchModal;
     if (!m) return "";
@@ -3785,6 +4625,46 @@ export class QuickOnboardPanel extends HTMLElement {
         </div>`;
     }
 
+    if (m.kind === "rename") {
+      return `
+        <div class="qo-backdrop">
+          <div class="qo-sheet qo-sheet-md" role="dialog" aria-modal="true">
+            <div class="qo-sheet-header">
+              <h3 class="qo-sheet-title">${icon("rename")}${escapeHtml(t.batchModalRenameTitle(n))}</h3>
+              <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-batch-modal" aria-label="${escapeHtml(t.ariaClose)}">${icon("close")}</button>
+            </div>
+            <div class="qo-sheet-body">
+              <div class="qo-entity-grid">
+                <div class="qo-field">
+                  <label class="qo-label">${icon("edit", "qo-ic qo-ic-sm")}${escapeHtml(t.batchRenameTemplateLabel)}</label>
+                  <input class="qo-input" type="text" data-field="batch-rename-template"
+                    value="${escapeHtml(m.template)}" placeholder="${escapeHtml(t.batchRenameTemplatePlaceholder)}" />
+                </div>
+                <div class="qo-field" style="max-width:140px;">
+                  <label class="qo-label">${icon("hash", "qo-ic qo-ic-sm")}${escapeHtml(t.batchRenameStartLabel)}</label>
+                  <input class="qo-input" type="number" min="1" step="1" data-field="batch-rename-start"
+                    value="${escapeHtml(m.startNum)}" />
+                </div>
+              </div>
+              ${this._renderToggleSwitch({
+                field: "batch-rename-update-ids",
+                checked: Boolean(m.updateEntityIds),
+                label: escapeHtml(t.batchRenameUpdateIds),
+                iconOn: "sparkles",
+                iconOff: "lock",
+                showStateBadge: true,
+              })}
+              <div id="qo-batch-rename-preview">${this._renderBatchRenamePreviewHtml()}</div>
+            </div>
+            <div class="qo-sheet-footer">
+              <button class="qo-btn qo-btn-ghost" data-action="close-batch-modal">${escapeHtml(t.cancel)}</button>
+              <button class="qo-btn qo-btn-primary" data-action="batch-submit-rename" ${!m.template.trim() ? "disabled" : ""}>${icon("check")}${escapeHtml(t.batchApplyBtn)}</button>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    const labelTarget = m.target || "entity";
     return `
       <div class="qo-backdrop">
         <div class="qo-sheet qo-sheet-sm" role="dialog" aria-modal="true">
@@ -3793,6 +4673,13 @@ export class QuickOnboardPanel extends HTMLElement {
             <button class="qo-btn qo-btn-ghost qo-btn-icon" data-action="close-batch-modal" aria-label="${escapeHtml(t.ariaClose)}">${icon("close")}</button>
           </div>
           <div class="qo-sheet-body">
+            <div class="qo-field">
+              <label class="qo-label">${escapeHtml(t.batchLabelTargetLabel)}</label>
+              <div class="qo-pill-bar">
+                <button type="button" class="qo-filter-pill ${labelTarget === "entity" ? "active" : ""}" data-action="batch-set-label-target" data-target="entity">${escapeHtml(t.batchLabelTargetEntity)}</button>
+                <button type="button" class="qo-filter-pill ${labelTarget === "device" ? "active" : ""}" data-action="batch-set-label-target" data-target="device">${escapeHtml(t.batchLabelTargetDevice)}</button>
+              </div>
+            </div>
             <div class="qo-tabs">
               <button class="qo-tab ${m.mode === "add" ? "active" : ""}" data-action="batch-set-label-mode" data-mode="add">${icon("plus", "qo-ic qo-ic-sm")}${escapeHtml(t.batchLabelModeAdd)}</button>
               <button class="qo-tab ${m.mode === "remove" ? "active" : ""}" data-action="batch-set-label-mode" data-mode="remove">${icon("trash", "qo-ic qo-ic-sm")}${escapeHtml(t.batchLabelModeRemove)}</button>
@@ -3807,10 +4694,36 @@ export class QuickOnboardPanel extends HTMLElement {
       </div>`;
   }
 
+  _getAreaSensorCandidates(deviceClass, areaId) {
+    const states = this._hass?.states || {};
+    const deviceById = new Map(this._devices.map((d) => [d.id, d]));
+    const list = [];
+    for (const e of this._entities) {
+      if (e.disabled_by || getDomain(e.entity_id) !== "sensor") continue;
+      const st = states[e.entity_id];
+      const dc = e.device_class || e.original_device_class || st?.attributes?.device_class || "";
+      if (dc !== deviceClass) continue;
+      const dev = e.device_id ? deviceById.get(e.device_id) : null;
+      const entAreaId = e.area_id || dev?.area_id || "";
+      const inArea = Boolean(areaId && entAreaId === areaId);
+      const label =
+        st?.attributes?.friendly_name ||
+        e.name ||
+        (dev ? `${dev.name_by_user || dev.name} ${e.original_name || ""}`.trim() : e.entity_id);
+      list.push({ entity_id: e.entity_id, label, inArea });
+    }
+    return list.sort((a, b) => {
+      if (a.inArea !== b.inArea) return a.inArea ? -1 : 1;
+      return a.label.localeCompare(b.label);
+    });
+  }
+
   _renderAreaModalHtml() {
     if (!this._areaModal) return "";
     const t = this._t;
     const isEdit = Boolean(this._areaModal.editAreaId);
+    const tempSensors = this._getAreaSensorCandidates("temperature", this._areaModal.editAreaId);
+    const humSensors = this._getAreaSensorCandidates("humidity", this._areaModal.editAreaId);
     return `
       <div class="qo-backdrop">
         <div class="qo-sheet qo-sheet-sm" role="dialog" aria-modal="true">
@@ -3847,6 +4760,38 @@ export class QuickOnboardPanel extends HTMLElement {
               <label class="qo-label">${icon("message", "qo-ic qo-ic-sm")}${escapeHtml(t.areaAliasesLabel)}</label>
               <input class="qo-input" type="text" data-field="area-aliases" value="${escapeHtml(this._areaModal.aliases)}" placeholder="${escapeHtml(t.areaAliasesPlaceholder)}" />
             </div>
+            ${
+              tempSensors.length > 0
+                ? `<div class="qo-field">
+                    <label class="qo-label">${icon("catClimate", "qo-ic qo-ic-sm")}${escapeHtml(t.areaTempSensorLabel)}</label>
+                    <select class="qo-select" style="max-width:none;" data-field="area-temp-sensor">
+                      <option value="">${escapeHtml(t.noSensorOption)}</option>
+                      ${tempSensors
+                        .map(
+                          (s) =>
+                            `<option value="${escapeHtml(s.entity_id)}" ${this._areaModal.temperatureEntityId === s.entity_id ? "selected" : ""}>${s.inArea ? "★ " : ""}${escapeHtml(s.label)} (${escapeHtml(s.entity_id)})</option>`
+                        )
+                        .join("")}
+                    </select>
+                  </div>`
+                : ""
+            }
+            ${
+              humSensors.length > 0
+                ? `<div class="qo-field">
+                    <label class="qo-label">${icon("catSensor", "qo-ic qo-ic-sm")}${escapeHtml(t.areaHumSensorLabel)}</label>
+                    <select class="qo-select" style="max-width:none;" data-field="area-hum-sensor">
+                      <option value="">${escapeHtml(t.noSensorOption)}</option>
+                      ${humSensors
+                        .map(
+                          (s) =>
+                            `<option value="${escapeHtml(s.entity_id)}" ${this._areaModal.humidityEntityId === s.entity_id ? "selected" : ""}>${s.inArea ? "★ " : ""}${escapeHtml(s.label)} (${escapeHtml(s.entity_id)})</option>`
+                        )
+                        .join("")}
+                    </select>
+                  </div>`
+                : ""
+            }
             ${
               this._labels.length > 0
                 ? `<div class="qo-field">
@@ -4040,6 +4985,7 @@ export class QuickOnboardPanel extends HTMLElement {
         <div class="qo-batch-actions">
           <button class="qo-btn qo-btn-sm qo-btn-tonal" data-action="batch-open-area">${icon("room")}${escapeHtml(t.batchAreaBtn)}</button>
           <button class="qo-btn qo-btn-sm qo-btn-tonal" data-action="batch-open-label">${icon("tag")}${escapeHtml(t.batchLabelBtn)}</button>
+          <button class="qo-btn qo-btn-sm qo-btn-tonal" data-action="batch-open-rename">${icon("rename")}${escapeHtml(t.batchRenameBtn)}</button>
           ${
             this._exposeApiSupported
               ? `<button class="qo-btn qo-btn-sm" data-action="batch-assist-on">${icon("mic")}${escapeHtml(t.batchAssistOnBtn)}</button>
@@ -4058,6 +5004,7 @@ export class QuickOnboardPanel extends HTMLElement {
 
     // Capture scroll state so toggles & edits never jump to top!
     const prevSheetScroll = this.shadowRoot.querySelector(".qo-sheet-body")?.scrollTop || 0;
+    const prevWindowScroll = typeof window !== "undefined" ? window.scrollY : 0;
 
     const t = this._t;
     const scoped = this._getScopedDevices();
@@ -4069,19 +5016,29 @@ export class QuickOnboardPanel extends HTMLElement {
     const integrationCounts = new Map();
     const integrationLabels = new Map();
     const modelCounts = new Map();
+    const hubCounts = new Map();
+    const hubLabels = new Map();
+    const deviceById = new Map(this._devices.map((d) => [d.id, d]));
     for (const d of scoped) {
       const ik = this._getDeviceIntegrationKey(d);
       integrationCounts.set(ik, (integrationCounts.get(ik) || 0) + 1);
       if (!integrationLabels.has(ik)) integrationLabels.set(ik, this._getDeviceIntegrationLabel(d));
       const mk = (d.model || "").trim() || "__UNKNOWN__";
       modelCounts.set(mk, (modelCounts.get(mk) || 0) + 1);
+      if (d.via_device_id && deviceById.has(d.via_device_id)) {
+        const hub = deviceById.get(d.via_device_id);
+        hubCounts.set(hub.id, (hubCounts.get(hub.id) || 0) + 1);
+        if (!hubLabels.has(hub.id)) hubLabels.set(hub.id, hub.name_by_user || hub.name || hub.id);
+      }
     }
 
     const panelTitle = this._panel?.config?.sidebar_title || t.appTitle;
     const showFilterRow = !this._narrow || this._filtersOpen;
     const activeFilterCount =
       (this._integrationFilter ? 1 : 0) +
+      (this._hubFilter ? 1 : 0) +
       (this._modelFilter ? 1 : 0) +
+      (this._sortBy !== "default" ? 1 : 0) +
       (this._groupBy !== "none" ? 1 : 0) +
       (!this._hideVirtual ? 1 : 0);
 
@@ -4251,6 +5208,21 @@ export class QuickOnboardPanel extends HTMLElement {
                         .join("")}
                     </select>
 
+                    ${
+                      hubCounts.size > 0
+                        ? `<select class="qo-select" data-field="hub-filter">
+                            <option value="">${escapeHtml(t.allHubs)}</option>
+                            ${Array.from(hubCounts.entries())
+                              .sort((a, b) => b[1] - a[1])
+                              .map(
+                                ([hid, cnt]) =>
+                                  `<option value="${escapeHtml(hid)}" ${this._hubFilter === hid ? "selected" : ""}>${escapeHtml(hubLabels.get(hid))} (${cnt})</option>`
+                              )
+                              .join("")}
+                          </select>`
+                        : ""
+                    }
+
                     <select class="qo-select" data-field="model-filter">
                       <option value="">${escapeHtml(t.allModels)}</option>
                       ${Array.from(modelCounts.entries())
@@ -4260,6 +5232,12 @@ export class QuickOnboardPanel extends HTMLElement {
                             `<option value="${escapeHtml(key)}" ${this._modelFilter === key ? "selected" : ""}>${escapeHtml(key === "__UNKNOWN__" ? t.unknownModel : key)} (${cnt})</option>`
                         )
                         .join("")}
+                    </select>
+
+                    <select class="qo-select" data-field="sort-by">
+                      <option value="default" ${this._sortBy === "default" ? "selected" : ""}>${escapeHtml(t.sortDefault)}</option>
+                      <option value="unassigned" ${this._sortBy === "unassigned" ? "selected" : ""}>${escapeHtml(t.sortUnassignedFirst)}</option>
+                      <option value="name" ${this._sortBy === "name" ? "selected" : ""}>${escapeHtml(t.sortNameAsc)}</option>
                     </select>
 
                     <select class="qo-select" data-field="group-by">
@@ -4308,10 +5286,13 @@ export class QuickOnboardPanel extends HTMLElement {
       <div class="qo-toast-wrap"></div>
     `;
 
-    // Restore modal scroll position cleanly
+    // Restore modal & window scroll positions cleanly
     if (prevSheetScroll > 0) {
       const nextSheet = this.shadowRoot.querySelector(".qo-sheet-body");
       if (nextSheet) nextSheet.scrollTop = prevSheetScroll;
+    }
+    if (prevWindowScroll > 0 && typeof window !== "undefined" && typeof window.scrollTo === "function") {
+      window.scrollTo(0, prevWindowScroll);
     }
 
     this._renderToasts();

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Quick Onboard v0.2.3 — Standalone Interactive Preview</title>
+  <title>Quick Onboard v0.3.0 — Standalone Interactive Preview</title>
   <style>
     :root {
       --primary-background-color: #f4f6f9;
@@ -108,11 +108,12 @@
 </head>
 <body>
   <div class="sim-bar">
-    <strong>Quick Onboard v0.2.3 本地仿真预览</strong>
+    <strong>Quick Onboard v0.3.0 本地仿真预览</strong>
     <button class="sim-btn" id="btn-theme">🌙 切换暗色</button>
     <button class="sim-btn" id="btn-mobile">📱 手机视图 (410px)</button>
     <button class="sim-btn" id="btn-fire-btn">🎛️ 模拟按下无线开关</button>
     <button class="sim-btn" id="btn-fire-sw">🔌 模拟按墙壁开关中键</button>
+    <button class="sim-btn" id="btn-fire-matter-d1">🔘 模拟 Matter 墙开左键</button>
     <button class="sim-btn" id="btn-fire-cube">🎲 模拟翻转魔方</button>
     <button class="sim-btn" id="btn-log">📜 查看 Mock WS 日志</button>
   </div>
@@ -143,10 +144,10 @@
         { floor_id: "floor_2", name: "二楼", level: 2, icon: "mdi:home-floor-2", aliases: [] },
       ],
       areas: [
-        { area_id: "living_room", name: "客厅", floor_id: "floor_1", icon: "mdi:sofa", aliases: ["大厅"], labels: [] },
-        { area_id: "study", name: "书房", floor_id: "floor_2", icon: "mdi:desk", aliases: ["工作间"], labels: [] },
-        { area_id: "master_bedroom", name: "主卧", floor_id: "floor_2", icon: "mdi:bed-king", aliases: [], labels: [] },
-        { area_id: "bathroom", name: "客卫", floor_id: "floor_1", icon: "mdi:shower", aliases: ["卫生间"], labels: [] },
+        { area_id: "living_room", name: "客厅", floor_id: "floor_1", icon: "mdi:sofa", aliases: ["大厅"], labels: [], temperature_entity_id: null, humidity_entity_id: null },
+        { area_id: "study", name: "书房", floor_id: "floor_2", icon: "mdi:desk", aliases: ["工作间"], labels: [], temperature_entity_id: null, humidity_entity_id: null },
+        { area_id: "master_bedroom", name: "主卧", floor_id: "floor_2", icon: "mdi:bed-king", aliases: [], labels: [], temperature_entity_id: null, humidity_entity_id: null },
+        { area_id: "bathroom", name: "客卫", floor_id: "floor_1", icon: "mdi:shower", aliases: ["卫生间"], labels: [], temperature_entity_id: "sensor.bath_heater_temperature", humidity_entity_id: null },
       ],
       labels: [
         { label_id: "main_lighting", name: "主照明", color: "amber", icon: "mdi:lightbulb", description: "" },
@@ -165,20 +166,40 @@
       ],
       devices: [
         {
+          id: "dev_hub_m3", name: "Demo Hub M3", name_by_user: "中枢网关 M3", area_id: "living_room", labels: [],
+          manufacturer: "DemoHub", model: "Hub M3", config_entries: ["ce_matter"], entry_type: null, disabled_by: null, via_device_id: null,
+        },
+        {
+          id: "dev_hub_m2", name: "Demo Hub M2", name_by_user: "Demo-Hub-M2", area_id: "living_room", labels: [],
+          manufacturer: "DemoHub", model: "Hub M2", config_entries: ["ce_hk_hub1"], entry_type: null, disabled_by: null, via_device_id: null,
+        },
+        {
           id: "dev_dimmer_1", name: "Dimmer 1", name_by_user: null, area_id: null, labels: [],
-          manufacturer: "DemoLights", model: "AL182", config_entries: ["ce_hk_hub1"], entry_type: null, disabled_by: null,
+          manufacturer: "DemoLights", model: "AL182", config_entries: ["ce_hk_hub1"], entry_type: null, disabled_by: null, via_device_id: "dev_hub_m2",
         },
         {
           id: "dev_dimmer_2", name: "Dimmer 2", name_by_user: null, area_id: null, labels: [],
-          manufacturer: "DemoLights", model: "AL182", config_entries: ["ce_hk_hub1"], entry_type: null, disabled_by: null,
+          manufacturer: "DemoLights", model: "AL182", config_entries: ["ce_hk_hub1"], entry_type: null, disabled_by: null, via_device_id: "dev_hub_m2",
         },
         {
           id: "dev_bulb_3", name: "Lightbulb 3", name_by_user: null, area_id: null, labels: [],
-          manufacturer: "DemoLights", model: "L1-350", config_entries: ["ce_hk_hub1"], entry_type: null, disabled_by: null,
+          manufacturer: "DemoLights", model: "L1-350", config_entries: ["ce_hk_hub1"], entry_type: null, disabled_by: null, via_device_id: "dev_hub_m2",
+        },
+        {
+          id: "dev_matter_d1", name: "Wall Switch D1", name_by_user: "书房墙壁开关", area_id: "study", labels: [],
+          manufacturer: "DemoSwitch", model: "Wall Switch D1", config_entries: ["ce_matter"], entry_type: null, disabled_by: null, via_device_id: "dev_hub_m3",
+        },
+        {
+          id: "dev_water_heater", name: "Gas Water Heater", name_by_user: "客卫零冷水热水器", area_id: "bathroom", labels: ["climate_ctrl"],
+          manufacturer: "DemoWater", model: "WH-16L", config_entries: ["ce_z2m"], entry_type: null, disabled_by: null, via_device_id: null,
+        },
+        {
+          id: "dev_area_mismatch", name: "Ceiling Light", name_by_user: "客厅吸顶灯", area_id: "study", labels: ["main_lighting"],
+          manufacturer: "DemoLights", model: "CL-100", config_entries: ["ce_hk_hub1"], entry_type: null, disabled_by: null, via_device_id: "dev_hub_m2",
         },
         {
           id: "dev_wall_switch", name: "Wall Switch H1", name_by_user: null, area_id: null, labels: [],
-          manufacturer: "DemoSwitch", model: "WS-EUK03", config_entries: ["ce_hk_hub1"], entry_type: null, disabled_by: null,
+          manufacturer: "DemoSwitch", model: "WS-EUK03", config_entries: ["ce_hk_hub1"], entry_type: null, disabled_by: null, via_device_id: "dev_hub_m2",
         },
         {
           id: "dev_curtain", name: "Curtain Motor E1", name_by_user: null, area_id: null, labels: [],
@@ -214,7 +235,7 @@
         },
         {
           id: "dev_matter_panel", name: "Smart Panel S1 Plus", name_by_user: "客厅多键智能面板", area_id: "living_room", labels: [],
-          manufacturer: "DemoMatter", model: "Panel S1 Plus", config_entries: ["ce_matter"], entry_type: null, disabled_by: null,
+          manufacturer: "DemoMatter", model: "Panel S1 Plus", config_entries: ["ce_matter"], entry_type: null, disabled_by: null, via_device_id: "dev_hub_m3",
         },
         {
           id: "dev_virtual_sys", name: "System Backup Service", name_by_user: null, area_id: null, labels: [],
@@ -267,6 +288,23 @@
         { entity_id: "event.living_room_panel_button_5", device_id: "dev_matter_panel", name: null, original_name: "按钮 (5)", has_entity_name: true, platform: "matter", labels: [], aliases: [], hidden_by: null, disabled_by: null },
         { entity_id: "sensor.living_room_panel_pos_5", device_id: "dev_matter_panel", name: null, original_name: "当前开关位置 (5)", entity_category: "diagnostic", has_entity_name: true, platform: "matter", labels: [], aliases: [], hidden_by: null, disabled_by: "integration" },
 
+        { entity_id: "light.study_d1_relay_1", device_id: "dev_matter_d1", name: null, original_name: "灯光 (1)", has_entity_name: true, platform: "matter", labels: ["always_on_guard", "away_off"], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "light.study_d1_relay_2", device_id: "dev_matter_d1", name: null, original_name: "灯光 (2)", has_entity_name: true, platform: "matter", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "event.study_d1_btn_1", device_id: "dev_matter_d1", name: null, original_name: "按钮 (1)", has_entity_name: true, platform: "matter", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "event.study_d1_btn_2", device_id: "dev_matter_d1", name: null, original_name: "按钮 (2)", has_entity_name: true, platform: "matter", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "button.study_d1_que_ren_1", device_id: "dev_matter_d1", name: null, original_name: "确认 (1)", original_device_class: "identify", entity_category: "diagnostic", has_entity_name: true, platform: "matter", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+
+        { entity_id: "water_heater.demo_gas_wh", device_id: "dev_water_heater", name: "", original_name: "Water Heater", has_entity_name: true, platform: "mqtt", labels: ["climate_ctrl"], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "switch.demo_wh_zero_cold", device_id: "dev_water_heater", name: "零冷水", original_name: "Zero Cold", has_entity_name: true, platform: "mqtt", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "sensor.demo_wh_flow", device_id: "dev_water_heater", name: "水流量", original_name: "Water Flow", has_entity_name: true, platform: "mqtt", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "sensor.demo_wh_inlet_temp", device_id: "dev_water_heater", name: "进水温度", original_name: "Inlet Temp", device_class: "temperature", has_entity_name: true, platform: "mqtt", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "number.demo_wh_preheat_mins", device_id: "dev_water_heater", name: "预热时长", original_name: "Preheat Minutes", has_entity_name: true, platform: "mqtt", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "select.demo_wh_mode", device_id: "dev_water_heater", name: "巡航模式", original_name: "Cruise Mode", has_entity_name: true, platform: "mqtt", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "sensor.demo_wh_uptime", device_id: "dev_water_heater", name: "运行时长", original_name: "Uptime", has_entity_name: true, platform: "mqtt", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+        { entity_id: "sensor.demo_wh_rssi", device_id: "dev_water_heater", name: "信号强度", original_name: "RSSI", has_entity_name: true, platform: "mqtt", labels: [], aliases: [], hidden_by: null, disabled_by: null },
+
+        { entity_id: "light.mismatch_ceiling", device_id: "dev_area_mismatch", name: "", original_name: "Light", has_entity_name: true, platform: "homekit_controller", labels: ["main_lighting"], aliases: [], hidden_by: null, disabled_by: null },
+
         { entity_id: "sensor.backup_state", device_id: "dev_virtual_sys", name: "Backup State", original_name: "State", has_entity_name: true, platform: "backup", labels: [], aliases: [], hidden_by: null, disabled_by: null },
       ],
       exposed: {
@@ -303,6 +341,20 @@
         "light.living_room_panel_light_4": { state: "on", attributes: { supported_color_modes: ["onoff"] } },
         "button.living_room_panel_5": { state: "unknown", attributes: { device_class: "identify" } },
         "event.living_room_panel_button_5": { state: "unknown", attributes: {} },
+        "light.study_d1_relay_1": { state: "on", attributes: { supported_color_modes: ["onoff"] } },
+        "light.study_d1_relay_2": { state: "on", attributes: { supported_color_modes: ["onoff"] } },
+        "event.study_d1_btn_1": { state: "2026-12-26T10:00:00Z", attributes: { event_type: "initial_press" } },
+        "event.study_d1_btn_2": { state: "unknown", attributes: {} },
+        "button.study_d1_que_ren_1": { state: "unknown", attributes: { device_class: "identify" } },
+        "water_heater.demo_gas_wh": { state: "gas", attributes: { temperature: 45 } },
+        "switch.demo_wh_zero_cold": { state: "off", attributes: {} },
+        "sensor.demo_wh_flow": { state: "0.0", attributes: { unit_of_measurement: "L/min" } },
+        "sensor.demo_wh_inlet_temp": { state: "18.5", attributes: { unit_of_measurement: "°C", device_class: "temperature" } },
+        "number.demo_wh_preheat_mins": { state: "15", attributes: { unit_of_measurement: "min" } },
+        "select.demo_wh_mode": { state: "smart", attributes: {} },
+        "sensor.demo_wh_uptime": { state: "120", attributes: { unit_of_measurement: "h" } },
+        "sensor.demo_wh_rssi": { state: "-58", attributes: { unit_of_measurement: "dBm" } },
+        "light.mismatch_ceiling": { state: "off", attributes: { supported_color_modes: ["brightness"] } },
       },
     };
 
@@ -365,6 +417,8 @@
               icon: msg.icon || null,
               aliases: msg.aliases || [],
               labels: msg.labels || [],
+              temperature_entity_id: msg.temperature_entity_id || null,
+              humidity_entity_id: msg.humidity_entity_id || null,
             };
             db.areas.push(area);
             return structuredClone(area);
@@ -377,6 +431,8 @@
             if ("icon" in msg) a.icon = msg.icon;
             if ("aliases" in msg) a.aliases = msg.aliases;
             if ("labels" in msg) a.labels = msg.labels;
+            if ("temperature_entity_id" in msg) a.temperature_entity_id = msg.temperature_entity_id;
+            if ("humidity_entity_id" in msg) a.humidity_entity_id = msg.humidity_entity_id;
             return structuredClone(a);
           }
           case "config/area_registry/delete": {
@@ -420,6 +476,7 @@
             if ("name_by_user" in msg) d.name_by_user = msg.name_by_user;
             if ("area_id" in msg) d.area_id = msg.area_id;
             if ("labels" in msg) d.labels = msg.labels;
+            if ("disabled_by" in msg) d.disabled_by = msg.disabled_by;
             return structuredClone(d);
           }
           case "config/entity_registry/list":
@@ -488,7 +545,7 @@
     };
 
     const panel = document.getElementById("panel");
-    panel.panel = { config: { version: "0.2.3", flash_seconds: 3, sidebar_title: "设备快录" } };
+    panel.panel = { config: { version: "0.3.0", flash_seconds: 3, sidebar_title: "设备快录" } };
     panel.narrow = false;
     panel.hass = mockHass;
 
@@ -535,6 +592,10 @@
       appendLog("mockWallSwitchPress", { eid, prev, next });
       for (const cb of subscribers) cb(ev);
       panel.hass = { ...mockHass, states: { ...db.states } };
+    });
+
+    document.getElementById("btn-fire-matter-d1").addEventListener("click", () => {
+      emitMockEvent("event.study_d1_btn_1", "initial_press");
     });
 
     document.getElementById("btn-fire-cube").addEventListener("click", () => {

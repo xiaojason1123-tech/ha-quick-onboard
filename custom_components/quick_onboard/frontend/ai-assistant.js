@@ -82,10 +82,15 @@ export function buildAiPrompt({ devicesPayload, areas, labels, lang = "zh" }) {
     area_name: item.area_name || "",
     manufacturer: item.manufacturer || "",
     model: item.model || "",
+    ...(item.device_role ? { role: item.device_role } : {}),
+    ...(Array.isArray(item.room_siblings) && item.room_siblings.length > 0
+      ? { room_siblings: item.room_siblings.slice(0, 8) }
+      : {}),
     entities: (item.entities || []).map((e) => ({
       domain: getDomain(e.entity_id),
       original_name: e.original_name || "",
       state: e.state || "",
+      ...(e.is_relay ? { is_relay: true } : {}),
     })),
   }));
 
@@ -93,9 +98,9 @@ export function buildAiPrompt({ devicesPayload, areas, labels, lang = "zh" }) {
     `You are a Home Assistant smart-home organization expert. Reply with STRICT JSON ONLY (no markdown, no explanation).`,
     `Task: Polish concise, natural ${languageHint} device names, optional spoken aliases (0-2), matching label IDs (ONLY from allowed_labels), and boolean assist_expose.`,
     `Rules:`,
-    `1. Keep the room prefix if area_name is provided; avoid redundant words like "Lightbulb", "Dimmer", or brand names.`,
+    `1. Keep the room prefix if area_name is provided; match room_siblings numbering style (avoid duplicates or redundant words like "Lightbulb", "Dimmer", or brand names).`,
     `2. NEVER invent label IDs; only pick from allowed_labels.`,
-    `3. Set assist_expose=false for always-on wall switch relays, battery/diagnostic sensors, or hubs.`,
+    `3. Set assist_expose=false and NEVER assign auto-off labels to wall_switch relays (is_relay=true), battery/diagnostic sensors, or hubs.`,
     `4. Return schema: {"suggestions":[{"device_id":"...","name":"...","labels":["label_id"],"aliases":["..."],"assist_expose":true,"reason":"short reason"}]}`,
     `allowed_areas: [${areaList}]`,
     `allowed_labels: [${labelList}]`,

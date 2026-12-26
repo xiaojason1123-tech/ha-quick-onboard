@@ -15,6 +15,8 @@ import {
   isGenericDeviceName,
   isIdentifyEntity,
   isPrimaryControllable,
+  isRelayLikeEntity,
+  isWallSwitchOrPanelDevice,
 } from "./constants.js";
 
 export const SEMANTIC_DICT = [
@@ -22,6 +24,11 @@ export const SEMANTIC_DICT = [
   ["主卫生间", "master_bathroom"],
   ["客卫生间", "guest_bathroom"],
   ["无线开关", "wireless_switch"],
+  ["墙壁开关", "wall_switch"],
+  ["智慧面板", "smart_panel"],
+  ["智能面板", "smart_panel"],
+  ["开关面板", "switch_panel"],
+  ["中枢网关", "hub"],
   ["智能门锁", "smart_lock"],
   ["扫地机器人", "vacuum"],
   ["空气净化器", "air_purifier"],
@@ -31,6 +38,15 @@ export const SEMANTIC_DICT = [
   ["洗衣机", "washer"],
   ["烘干机", "dryer"],
   ["热水器", "water_heater"],
+  ["零冷水", "zero_cold_water"],
+  ["晾衣架", "airer"],
+  ["晾衣机", "airer"],
+  ["摄像头", "camera"],
+  ["摄像机", "camera"],
+  ["梳妆台", "vanity"],
+  ["衣柜灯", "wardrobe_light"],
+  ["玄关灯", "entryway_light"],
+  ["主电源", "power"],
   ["吸顶灯", "ceiling_light"],
   ["镜前灯", "mirror_light"],
   ["氛围灯", "ambient_light"],
@@ -110,6 +126,15 @@ export const SEMANTIC_DICT = [
   ["卷帘", "blind"],
   ["百叶", "blind"],
   ["魔方", "cube"],
+  ["墙壁", "wall"],
+  ["中枢", "hub"],
+  ["单键", "1gang"],
+  ["双键", "2gang"],
+  ["三键", "3gang"],
+  ["四键", "4gang"],
+  ["单控", "1gang"],
+  ["双控", "2gang"],
+  ["三控", "3gang"],
   ["开关", "switch"],
   ["面板", "panel"],
   ["继电器", "relay"],
@@ -132,8 +157,16 @@ export const SEMANTIC_DICT = [
   ["网关", "hub"],
   ["门锁", "lock"],
   ["冰箱", "fridge"],
+  ["冷藏", "fridge"],
+  ["冷冻", "freezer"],
+  ["变温", "flex_zone"],
+  ["进水", "inlet"],
+  ["出水", "outlet"],
+  ["电源", "power"],
   ["电视", "tv"],
   ["投影", "projector"],
+  ["功放", "avr"],
+  ["音响", "speaker"],
   ["音箱", "speaker"],
   ["沙发", "sofa"],
   ["床头", "bedside"],
@@ -157,6 +190,9 @@ export const SEMANTIC_DICT = [
   ["左键", "left"],
   ["中键", "center"],
   ["右键", "right"],
+  ["左路", "left"],
+  ["中路", "center"],
+  ["右路", "right"],
   ["识别", "identify"],
   ["侧面", "side"],
   ["风扇", "fan"],
@@ -266,7 +302,14 @@ export function buildSmartEntityId({
   const pushTokens = (slug) => {
     if (!slug) return;
     for (const part of slug.split("_").filter(Boolean)) {
-      if (tokens[tokens.length - 1] !== part) tokens.push(part);
+      const prev = tokens[tokens.length - 1];
+      if (prev === part) continue;
+      // Collapse stem + numbered stem (e.g. "switch" + "switch1" -> "switch" + "1")
+      if (prev && part.startsWith(prev) && /^\d+$/.test(part.slice(prev.length))) {
+        tokens.push(part.slice(prev.length));
+        continue;
+      }
+      tokens.push(part);
     }
   };
 
@@ -330,6 +373,8 @@ export function inferDeviceType(device, entities, states = {}, lang = "zh") {
 
   const pick = (zh, en, role) => ({ noun: lang === "en" ? en : zh, role });
 
+  if (domains.has("water_heater")) return pick("热水器", "Water Heater", "climate");
+  if (domains.has("humidifier")) return pick("加湿器", "Humidifier", "climate");
   if (domains.has("climate")) {
     if (/bath|heater|浴霸|暖风/.test(raw)) return pick("浴霸", "Bath Heater", "climate");
     if (/floor|地暖/.test(raw)) return pick("地暖", "Floor Heating", "climate");
@@ -339,6 +384,13 @@ export function inferDeviceType(device, entities, states = {}, lang = "zh") {
     if (/blind|roller|卷帘|百叶/.test(raw)) return pick("卷帘", "Blind", "cover");
     if (/sheer|纱帘/.test(raw)) return pick("纱帘", "Sheer Curtain", "cover");
     return pick("窗帘", "Curtain", "cover");
+  }
+  if (isWallSwitchOrPanelDevice(device, active, states)) {
+    if (/panel|magicpad|面板/.test(raw)) return pick("智慧面板", "Smart Panel", "wall_switch");
+    const relayCount = active.filter((e) => isRelayLikeEntity(e, device, active, states)).length;
+    if (relayCount >= 3) return pick("三键开关", "3-Gang Switch", "wall_switch");
+    if (relayCount === 2) return pick("双键开关", "2-Gang Switch", "wall_switch");
+    return pick("墙壁开关", "Wall Switch", "wall_switch");
   }
   if (domains.has("light")) {
     const lightEnt = active.find((e) => getDomain(e.entity_id) === "light");
@@ -375,33 +427,169 @@ export function inferDeviceType(device, entities, states = {}, lang = "zh") {
 }
 
 /**
- * Compute the next available sequential name in the same room (e.g., "客厅射灯 1" -> "客厅射灯 2").
+ * Compute the next available sequential name in the same room (e.g., "客厅射灯 1" -> "客厅射灯 2",
+ * or "主卧射灯1" -> "主卧射灯2" automatically respecting existing sibling spacing style).
  */
-export function computeNextSequentialName({ basePrefix, existingNames, preferNumbered = false }) {
+export function computeNextSequentialName({
+  basePrefix,
+  existingNames,
+  preferNumbered = false,
+  separator = null,
+}) {
   const cleanBase = String(basePrefix || "").trim();
   if (!cleanBase) return "";
 
   const escaped = cleanBase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const exactRe = new RegExp(`^${escaped}$`, "i");
-  const numRe = new RegExp(`^${escaped}\\s*(\\d+)$`, "i");
+  const numRe = new RegExp(`^${escaped}(\\s*)(\\d+)$`, "i");
 
   let hasExact = false;
   let maxNum = 0;
+  let spaceVotes = 0;
+  let noSpaceVotes = 0;
   for (const name of existingNames || []) {
     const trimmed = String(name || "").trim();
     if (!trimmed) continue;
     if (exactRe.test(trimmed)) hasExact = true;
     const m = trimmed.match(numRe);
-    if (m) maxNum = Math.max(maxNum, Number(m[1]));
+    if (m) {
+      maxNum = Math.max(maxNum, Number(m[2]));
+      if (m[1].length > 0) spaceVotes += 1;
+      else noSpaceVotes += 1;
+    }
+  }
+
+  let sep = separator;
+  if (sep === null || sep === undefined) {
+    if (noSpaceVotes > spaceVotes) sep = "";
+    else sep = " ";
   }
 
   if (maxNum > 0) {
-    return `${cleanBase} ${maxNum + 1}`;
+    return `${cleanBase}${sep}${maxNum + 1}`;
   }
   if (hasExact) {
-    return `${cleanBase} 2`;
+    return `${cleanBase}${sep}2`;
   }
-  return preferNumbered ? `${cleanBase} 1` : cleanBase;
+  return preferNumbered ? `${cleanBase}${sep}1` : cleanBase;
+}
+
+/**
+ * Detect whether a device name starts with a DIFFERENT known area's name (prefix mismatch),
+ * while safely ignoring substring areas when the device already starts with its own area name
+ * (e.g., "阳台卧室墙壁开关" in "阳台卧室" will NOT falsely match "阳台").
+ */
+export function detectAreaNameMismatch(deviceName, currentAreaName, areas) {
+  const dn = String(deviceName || "").trim();
+  const curArea = String(currentAreaName || "").trim();
+  if (!dn || !curArea || !Array.isArray(areas) || areas.length === 0) return null;
+
+  const dnLow = dn.toLowerCase();
+  if (dnLow.startsWith(curArea.toLowerCase())) return null;
+
+  const candidates = areas
+    .filter((a) => a?.name && String(a.name).trim() && String(a.name).trim().toLowerCase() !== curArea.toLowerCase())
+    .sort((a, b) => String(b.name).trim().length - String(a.name).trim().length);
+
+  for (const other of candidates) {
+    const otherName = String(other.name).trim();
+    if (dnLow.startsWith(otherName.toLowerCase())) {
+      return {
+        matchedAreaId: other.area_id,
+        matchedAreaName: otherName,
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * Replace a leading old area prefix in a device name with a new area name cleanly.
+ */
+export function replaceAreaPrefix(deviceName, oldAreaName, newAreaName) {
+  const dn = String(deviceName || "").trim();
+  const oldA = String(oldAreaName || "").trim();
+  const newA = String(newAreaName || "").trim();
+  if (!dn || !oldA || !newA) return dn;
+  if (!dn.toLowerCase().startsWith(oldA.toLowerCase())) return dn;
+  const rest = dn.slice(oldA.length);
+  return `${newA}${rest}`;
+}
+
+/**
+ * Build a collision-free sequential batch rename plan for multiple selected devices.
+ * Template supports `{n}` (e.g. "客厅射灯{n}"); if omitted with >1 device, appends sequence automatically.
+ */
+export function buildBatchRenamePlan({
+  devices,
+  entitiesByDevice,
+  areasById,
+  template,
+  startNum = 1,
+  allEntities,
+  states = null,
+}) {
+  const rawTpl = String(template || "").trim();
+  if (!rawTpl || !Array.isArray(devices) || devices.length === 0) return [];
+
+  const hasPlaceholder = rawTpl.includes("{n}");
+  const sep = /[\u4e00-\u9fff]$/.test(rawTpl) ? "" : " ";
+  const selectedIds = new Set(devices.map((d) => d.id));
+
+  // Pre-seed taken entity IDs from all OTHER devices so renames never collide
+  const takenIds = new Set();
+  for (const e of allEntities || []) {
+    if (!e.device_id || !selectedIds.has(e.device_id)) {
+      takenIds.add(e.entity_id);
+    }
+  }
+
+  const plan = [];
+  let seq = Number.isFinite(Number(startNum)) ? Math.max(1, Math.round(Number(startNum))) : 1;
+
+  for (const dev of devices) {
+    const newName = hasPlaceholder
+      ? rawTpl.replace(/\{n\}/g, String(seq))
+      : devices.length === 1
+      ? rawTpl
+      : `${rawTpl}${sep}${seq}`;
+    const oldName = (dev.name_by_user || dev.name || "").trim();
+    const areaName = areasById?.get(dev.area_id)?.name || "";
+    const devEnts = (entitiesByDevice?.get(dev.id) || []).filter((e) => !e.disabled_by);
+    const primaries = devEnts.filter((e) => isPrimaryControllable(e, states));
+    const isSinglePrimary = primaries.length === 1;
+
+    const entityRenames = [];
+    for (const ent of devEnts) {
+      if (isIdentifyEntity(ent, states)) {
+        takenIds.add(ent.entity_id);
+        continue;
+      }
+      const nextId = buildSmartEntityId({
+        entity: ent,
+        areaName,
+        deviceName: newName,
+        suffixName: isSinglePrimary && primaries[0].entity_id === ent.entity_id ? "" : ent.name || "",
+        isSinglePrimary: isSinglePrimary && !isIdentifyEntity(ent, states),
+        takenIds,
+        states,
+      });
+      takenIds.add(nextId);
+      if (nextId !== ent.entity_id) {
+        entityRenames.push({ origEntityId: ent.entity_id, newEntityId: nextId });
+      }
+    }
+
+    plan.push({
+      deviceId: dev.id,
+      oldName,
+      newName,
+      entityRenames,
+    });
+    seq += 1;
+  }
+
+  return plan;
 }
 
 /**
@@ -459,8 +647,9 @@ export class PatternMemory {
       stem = stem.slice(cleanArea.length).trim();
       hadAreaPrefix = true;
     }
-    const numMatch = stem.match(/^(.*?)(\s*\d+)$/);
+    const numMatch = stem.match(/^(.*?)(\s*)(\d+)$/);
     const numbered = Boolean(numMatch);
+    const useSpace = numMatch ? numMatch[2].length > 0 : null;
     if (numMatch && numMatch[1].trim()) {
       stem = numMatch[1].trim();
     }
@@ -469,6 +658,7 @@ export class PatternMemory {
       stem: stem || "",
       hadAreaPrefix,
       numbered,
+      useSpace,
       deviceLabels: Array.from(deviceLabels || []),
       primaryEntityLabels: Array.from(primaryEntityLabels || []),
       primaryAssistExpose: typeof primaryAssistExpose === "boolean" ? primaryAssistExpose : null,
@@ -544,16 +734,32 @@ export function suggestVoiceAliases(deviceName, areaName) {
 /**
  * Determine recommended default Assist exposure for a single entity.
  */
-export function recommendAssistExpose(entity, entityLabels = [], states = null) {
+export function recommendAssistExpose(
+  entity,
+  entityLabels = [],
+  states = null,
+  device = null,
+  deviceEntities = null
+) {
   if (!entity || entity.disabled_by || entity.hidden_by || isIdentifyEntity(entity, states)) return false;
   if (entity.entity_category === "diagnostic" || entity.entity_category === "config") return false;
+  if (device && isRelayLikeEntity(entity, device, deviceEntities || [entity], states)) return false;
   const domain = getDomain(entity.entity_id);
   const raw = `${entity.entity_id} ${entity.original_name || ""} ${entity.name || ""}`;
   if (/(battery|signal|rssi|lqi|linkquality|voltage|update|diagnostic|identify|电量|信号)/i.test(raw)) {
     return false;
   }
   if (entityLabels.some((lid) => ALWAYS_ON_LABEL_RE.test(lid))) return false;
-  return ["light", "cover", "climate", "fan", "vacuum", "media_player"].includes(domain);
+  return [
+    "light",
+    "cover",
+    "climate",
+    "water_heater",
+    "humidifier",
+    "fan",
+    "vacuum",
+    "media_player",
+  ].includes(domain);
 }
 
 /**
@@ -603,6 +809,7 @@ export function buildLocalSuggestion({
         basePrefix: prefix,
         existingNames: siblingNames,
         preferNumbered: learned.numbered,
+        separator: typeof learned.useSpace === "boolean" ? (learned.useSpace ? " " : "") : null,
       });
       reasons.push(lang === "en" ? "Learned from same model" : "复用同型号命名习惯");
     } else if (areaName) {
@@ -667,7 +874,13 @@ export function buildLocalSuggestion({
     ) {
       assistMap[ent.entity_id] = learned.primaryAssistExpose;
     } else {
-      assistMap[ent.entity_id] = recommendAssistExpose(ent, combinedLabels, states);
+      assistMap[ent.entity_id] = recommendAssistExpose(
+        ent,
+        combinedLabels,
+        states,
+        device,
+        activeEntities
+      );
     }
   }
 

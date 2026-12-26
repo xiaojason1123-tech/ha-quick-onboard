@@ -6,6 +6,7 @@
  */
 
 import { PANEL_VERSION } from "./constants.js";
+import { transliterateToSlug } from "./smart-engine.js";
 
 export function yamlScalar(val) {
   if (val === null || val === undefined) return "null";
@@ -279,6 +280,11 @@ export function computeYamlDiff({
   const areaByName = new Map(
     (areas || []).map((a) => [String(a.name || "").trim().toLowerCase(), a])
   );
+  const areaBySlug = new Map(
+    (areas || [])
+      .map((a) => [transliterateToSlug(a.name || ""), a])
+      .filter(([slug]) => Boolean(slug))
+  );
   const validLabels = new Set((labels || []).map((l) => l.label_id));
 
   const entitiesByDevice = new Map();
@@ -307,17 +313,20 @@ export function computeYamlDiff({
     let hasEntityIdRename = false;
 
     const liveName = liveDev.name_by_user || liveDev.name || "";
-    if (typeof yd.name === "string" && yd.name.trim() && yd.name.trim() !== liveName) {
-      devicePatch.name_by_user = yd.name.trim();
-      changes.push({ field: "name", oldVal: liveName, newVal: yd.name.trim() });
+    const yamlDevName = typeof yd.name === "string" ? yd.name : typeof yd.name_zh === "string" ? yd.name_zh : null;
+    if (typeof yamlDevName === "string" && yamlDevName.trim() && yamlDevName.trim() !== liveName) {
+      devicePatch.name_by_user = yamlDevName.trim();
+      changes.push({ field: "name", oldVal: liveName, newVal: yamlDevName.trim() });
     }
 
-    // Resolve target area_id (explicit area_id or match by area_name)
+    // Resolve target area_id (explicit area_id, area_name, or room_slug)
     let targetAreaId = null;
     if (yd.area_id && areaById.has(yd.area_id)) {
       targetAreaId = yd.area_id;
     } else if (yd.area_name && areaByName.has(String(yd.area_name).trim().toLowerCase())) {
       targetAreaId = areaByName.get(String(yd.area_name).trim().toLowerCase()).area_id;
+    } else if (yd.room_slug && areaBySlug.has(String(yd.room_slug).trim().toLowerCase())) {
+      targetAreaId = areaBySlug.get(String(yd.room_slug).trim().toLowerCase()).area_id;
     }
     if (targetAreaId && targetAreaId !== (liveDev.area_id || "")) {
       devicePatch.area_id = targetAreaId;
@@ -376,13 +385,14 @@ export function computeYamlDiff({
         });
       }
 
-      if (typeof ye.name === "string" && ye.name !== (liveEnt.name || "")) {
-        patch.name = ye.name;
+      const yamlEntName = typeof ye.name === "string" ? ye.name : typeof ye.name_zh === "string" ? ye.name_zh : null;
+      if (typeof yamlEntName === "string" && yamlEntName !== (liveEnt.name || "")) {
+        patch.name = yamlEntName;
         entChanged = true;
         changes.push({
           field: `${liveEnt.entity_id} name`,
           oldVal: liveEnt.name || "—",
-          newVal: ye.name || "—",
+          newVal: yamlEntName || "—",
         });
       }
 

@@ -1,5 +1,5 @@
 /**
- * Zero-dependency Node.js unit tests for Quick Onboard v0.2.3 frontend ES modules.
+ * Zero-dependency Node.js unit tests for Quick Onboard v0.3.0 frontend ES modules.
  * Run with: node --test tests/test_frontend_modules.mjs
  */
 
@@ -8,14 +8,18 @@ import assert from "node:assert/strict";
 
 import {
   PatternMemory,
+  buildBatchRenamePlan,
   buildLocalSuggestion,
   buildSmartEntityId,
   computeNextSequentialName,
+  detectAreaNameMismatch,
   inferDeviceType,
+  replaceAreaPrefix,
   transliterateToSlug,
 } from "../custom_components/quick_onboard/frontend/smart-engine.js";
 import {
   buildAiDiffPreview,
+  buildAiPrompt,
   extractJsonFromText,
   fetchConversationAgents,
   requestAiSuggestions,
@@ -30,12 +34,18 @@ import {
 import { UndoManager } from "../custom_components/quick_onboard/frontend/undo.js";
 import {
   ICONS,
+  PANEL_VERSION,
+  VIRTUAL_INTEGRATIONS,
   getDeviceCategory,
   getDomainIcon,
   getDomainTintClass,
   isDiagnosticEntity,
+  isHubBridgeDevice,
   isIdentifyEntity,
+  isOnOffOnlyLight,
   isPrimaryControllable,
+  isRelayLikeEntity,
+  isWallSwitchOrPanelDevice,
   pickPrimaryEntity,
 } from "../custom_components/quick_onboard/frontend/constants.js";
 import {
@@ -681,8 +691,308 @@ test("buildSmartEntityId and buildLocalSuggestion preserve Identify suffix and a
     lang: "zh",
   });
   assert.equal(sug.assistMap["button.smart_panel_que_ren_3"], false);
-  assert.equal(sug.assistMap["light.smart_panel_light_3"], true);
+  // v0.3.0: onoff-only light on a Smart Panel is treated as a relay and NOT exposed to Assist by default
+  assert.equal(sug.assistMap["light.smart_panel_light_3"], false);
+
+  // Regular smart light with brightness SHOULD still be exposed to Assist
+  const lightSug = buildLocalSuggestion({
+    device: { id: "dl1", name: "Dimmer 1", model: "AL182", manufacturer: "Demo", area_id: "living" },
+    entities: [
+      { entity_id: "light.dimmer_1", device_id: "dl1", original_name: "Lightbulb", entity_category: null },
+    ],
+    areas: [{ area_id: "living", name: "客厅" }],
+    labels: [{ label_id: "main_lighting", name: "主照明" }],
+    allDevices: [],
+    states: { "light.dimmer_1": { state: "off", attributes: { supported_color_modes: ["brightness"] } } },
+    walkAreaId: "",
+    patternMemory: null,
+    lang: "zh",
+  });
+  assert.equal(lightSug.assistMap["light.dimmer_1"], true);
   assert.equal(I18N.zh.autoHideIdentifyCount(19).includes("19"), true);
   assert.equal(I18N.zh.showIdentifyEntities(19).includes("确认"), true);
   assert.equal(I18N.en.autoHideIdentifyCount(19).includes("19"), true);
+});
+
+// -------------------- v0.3.0 Feature Tests --------------------
+
+test("Matter wall switch & smart panel relay detection works for onoff-only light.* without misclassifying dimmable lights or plugs", () => {
+  assert.equal(PANEL_VERSION, "0.3.0");
+
+  const d1Dev = { id: "d1", name: "Wall Switch D1", model: "Wall Switch D1" };
+  const d1Ents = [
+    { entity_id: "light.d1_relay_1", original_name: "灯光 (1)" },
+    { entity_id: "light.d1_relay_2", original_name: "灯光 (2)" },
+    { entity_id: "event.d1_btn_1", original_name: "按钮 (1)" },
+    { entity_id: "event.d1_btn_2", original_name: "按钮 (2)" },
+  ];
+  const d1States = {
+    "light.d1_relay_1": { state: "on", attributes: { supported_color_modes: ["onoff"] } },
+    "light.d1_relay_2": { state: "on", attributes: { supported_color_modes: ["onoff"] } },
+  };
+
+  assert.equal(isOnOffOnlyLight(d1Ents[0], d1States), true);
+  assert.equal(isWallSwitchOrPanelDevice(d1Dev, d1Ents, d1States), true);
+  assert.equal(isRelayLikeEntity(d1Ents[0], d1Dev, d1Ents, d1States), true);
+  assert.equal(getDeviceCategory(d1Ents, d1States, d1Dev).key, "switch");
+  assert.equal(inferDeviceType(d1Dev, d1Ents, d1States, "zh").noun, "双键开关");
+
+  // Smart bulb with brightness is NOT a wall switch relay
+  const bulbDev = { id: "b1", name: "Lightbulb 1", model: "AL106" };
+  const bulbEnts = [{ entity_id: "light.bulb_1", original_name: "Lightbulb" }];
+  const bulbStates = { "light.bulb_1": { state: "off", attributes: { supported_color_modes: ["color_temp"] } } };
+  assert.equal(isWallSwitchOrPanelDevice(bulbDev, bulbEnts, bulbStates), false);
+  assert.equal(isRelayLikeEntity(bulbEnts[0], bulbDev, bulbEnts, bulbStates), false);
+
+  // Smart plug is NOT classified as a wall switch even if it has switch.*
+  const plugDev = { id: "p1", name: "Smart Plug", model: "SP-01" };
+  const plugEnts = [{ entity_id: "switch.plug_1" }, { entity_id: "switch.plug_2" }];
+  assert.equal(isWallSwitchOrPanelDevice(plugDev, plugEnts, {}), false);
+});
+
+test("isHubBridgeDevice and expanded VIRTUAL_INTEGRATIONS classify parent hubs and virtual services cleanly", () => {
+  const hub = { id: "hub_m3", name: "Hub M3", area_id: "living" };
+  const child = { id: "child_1", name: "Wall Switch", via_device_id: "hub_m3", disabled_by: null };
+  assert.equal(isHubBridgeDevice(hub, [hub, child], [], {}), true);
+  assert.equal(
+    isHubBridgeDevice(hub, [hub, child], [{ entity_id: "light.hub_nightlight", entity_category: null }], {}),
+    false
+  );
+  assert.ok(VIRTUAL_INTEGRATIONS.has("workday"));
+  assert.ok(VIRTUAL_INTEGRATIONS.has("go2rtc"));
+  assert.ok(VIRTUAL_INTEGRATIONS.has("thread"));
+  assert.ok(VIRTUAL_INTEGRATIONS.has("mcp_server"));
+});
+
+test("Expanded SEMANTIC_DICT, stem+number dedupe, spacing style learning, and PatternMemory.useSpace", () => {
+  assert.equal(transliterateToSlug("书房墙壁开关"), "study_wall_switch");
+  assert.equal(transliterateToSlug("主卧梳妆台筒灯"), "master_bedroom_vanity_downlight");
+  assert.equal(transliterateToSlug("客厅零冷水热水器"), "living_room_zero_cold_water_heater");
+
+  // Adjacent stem+number dedupe prevents switch_switch1
+  const deduped = buildSmartEntityId({
+    entity: { entity_id: "switch.raw_1", original_name: "Switch 1" },
+    areaName: "书房",
+    deviceName: "书房墙壁开关",
+    suffixName: "",
+    isSinglePrimary: false,
+    takenIds: new Set(),
+  });
+  assert.equal(deduped, "switch.study_wall_switch_1");
+
+  // Sibling spacing auto-detection: no-space siblings produce no-space next name
+  assert.equal(
+    computeNextSequentialName({ basePrefix: "主卧射灯", existingNames: ["主卧射灯1", "主卧射灯2"] }),
+    "主卧射灯3"
+  );
+
+  // PatternMemory learns no-space numbering habit
+  const mem = new PatternMemory("test_mem_nospace_v3");
+  const d1 = { id: "s1", name: "Light 1", model: "AL106", manufacturer: "Demo" };
+  const d2 = { id: "s2", name: "Light 2", model: "AL106", manufacturer: "Demo" };
+  mem.record({
+    device: d1,
+    areaName: "主卧",
+    deviceName: "主卧射灯1",
+    deviceLabels: [],
+    primaryEntityLabels: ["main_lighting"],
+    primaryAssistExpose: true,
+  });
+  const sug = buildLocalSuggestion({
+    device: d2,
+    entities: [{ entity_id: "light.s2", device_id: "s2", original_name: "Lightbulb" }],
+    areas: [{ area_id: "mb", name: "主卧" }],
+    labels: [{ label_id: "main_lighting", name: "主照明" }],
+    allDevices: [{ ...d1, area_id: "mb", name_by_user: "主卧射灯1" }, d2],
+    states: { "light.s2": { state: "off", attributes: { supported_color_modes: ["brightness"] } } },
+    walkAreaId: "mb",
+    patternMemory: mem,
+    lang: "zh",
+  });
+  assert.equal(sug.deviceName, "主卧射灯2");
+});
+
+test("detectAreaNameMismatch and replaceAreaPrefix handle cross-room mismatches without substring false positives", () => {
+  const areas = [
+    { area_id: "balcony", name: "阳台" },
+    { area_id: "balcony_bed", name: "阳台卧室" },
+    { area_id: "study", name: "书房" },
+    { area_id: "living", name: "客厅" },
+  ];
+
+  // Cross-room mismatch: named "客厅吸顶灯" but assigned to "书房"
+  const mm = detectAreaNameMismatch("客厅吸顶灯", "书房", areas);
+  assert.deepEqual(mm, { matchedAreaId: "living", matchedAreaName: "客厅" });
+  assert.equal(replaceAreaPrefix("客厅吸顶灯", "客厅", "书房"), "书房吸顶灯");
+
+  // Substring safety: "阳台卧室墙壁开关" in "阳台卧室" must NOT match "阳台"
+  assert.equal(detectAreaNameMismatch("阳台卧室墙壁开关", "阳台卧室", areas), null);
+
+  // Longest-prefix match: "阳台卧室吸顶灯" placed in "书房" matches "阳台卧室" (not "阳台")
+  const mmLong = detectAreaNameMismatch("阳台卧室吸顶灯", "书房", areas);
+  assert.deepEqual(mmLong, { matchedAreaId: "balcony_bed", matchedAreaName: "阳台卧室" });
+});
+
+test("buildBatchRenamePlan generates sequential names and collision-free entity IDs", () => {
+  const devices = [
+    { id: "d1", name: "Spot A", area_id: "living" },
+    { id: "d2", name: "Spot B", area_id: "living" },
+    { id: "d3", name: "Spot C", area_id: "living" },
+  ];
+  const allEntities = [
+    { entity_id: "light.raw_1", device_id: "d1", original_name: "Lightbulb" },
+    { entity_id: "light.raw_2", device_id: "d2", original_name: "Lightbulb" },
+    { entity_id: "light.raw_3", device_id: "d3", original_name: "Lightbulb" },
+    { entity_id: "light.living_room_spot_2", device_id: "other_dev", original_name: "Lightbulb" },
+  ];
+  const entitiesByDevice = new Map([
+    ["d1", [allEntities[0]]],
+    ["d2", [allEntities[1]]],
+    ["d3", [allEntities[2]]],
+  ]);
+  const areasById = new Map([["living", { area_id: "living", name: "客厅" }]]);
+
+  const plan = buildBatchRenamePlan({
+    devices,
+    entitiesByDevice,
+    areasById,
+    template: "客厅射灯{n}",
+    startNum: 1,
+    allEntities,
+  });
+
+  assert.equal(plan.length, 3);
+  assert.equal(plan[0].newName, "客厅射灯1");
+  assert.equal(plan[1].newName, "客厅射灯2");
+  assert.equal(plan[2].newName, "客厅射灯3");
+  assert.equal(plan[0].entityRenames[0].newEntityId, "light.living_room_spot_1");
+  // Collides with other_dev's light.living_room_spot_2 -> auto-disambiguated!
+  assert.equal(plan[1].entityRenames[0].newEntityId, "light.living_room_spot_2_2");
+  assert.equal(plan[2].entityRenames[0].newEntityId, "light.living_room_spot_3");
+});
+
+test("runSmartAudit v0.3.0 catches unprotected_relay, area_mismatch, and stale unknown ghost switches", () => {
+  const areas = [
+    { area_id: "study", name: "书房" },
+    { area_id: "living", name: "客厅" },
+  ];
+  const devices = [
+    { id: "sw_d1", name_by_user: "书房墙壁开关", area_id: "study", model: "Wall Switch D1", labels: ["away_off"] },
+    { id: "mis_1", name_by_user: "客厅射灯1", area_id: "study", labels: ["main_lighting"] },
+    { id: "ghost_1", name_by_user: "旧书房开关", area_id: "study", labels: [] },
+  ];
+  const entities = [
+    { entity_id: "light.d1_relay_1", device_id: "sw_d1", labels: ["always_on_guard"], hidden_by: null },
+    { entity_id: "event.d1_btn_1", device_id: "sw_d1", labels: [], hidden_by: null },
+    { entity_id: "light.mis_1", device_id: "mis_1", labels: [], hidden_by: null },
+    { entity_id: "switch.ghost_1", device_id: "ghost_1", labels: [], hidden_by: null },
+  ];
+  const states = {
+    "light.d1_relay_1": { state: "on", attributes: { supported_color_modes: ["onoff"] } },
+    "light.mis_1": { state: "off", attributes: { supported_color_modes: ["brightness"] } },
+    "switch.ghost_1": { state: "unknown", attributes: {} },
+  };
+
+  const res = runSmartAudit({ devices, entities, areas, states, exposedMap: {}, exposeApiSupported: true });
+  const relayCat = res.categories.find((c) => c.id === "unprotected_relay");
+  const mmCat = res.categories.find((c) => c.id === "area_mismatch");
+  const offCat = res.categories.find((c) => c.id === "offline");
+
+  assert.ok(relayCat);
+  assert.equal(relayCat.autoFixable, true);
+  assert.equal(relayCat.items[0].entityId, "light.d1_relay_1");
+  assert.equal(relayCat.items[0].devHasAutoOff, true);
+
+  assert.ok(mmCat);
+  assert.equal(mmCat.items[0].deviceId, "mis_1");
+  assert.equal(mmCat.items[0].matchedAreaName, "客厅");
+
+  assert.ok(offCat);
+  assert.equal(offCat.items[0].deviceId, "ghost_1");
+  assert.equal(offCat.items[0].staleUnknown, true);
+});
+
+test("UndoManager restores disabled_by when reverting device disable, and YAML sync supports name_zh/room_slug", async () => {
+  const undo = new UndoManager(5);
+  const calls = [];
+  const mockHass = {
+    async callWS(msg) {
+      calls.push(msg);
+      return {};
+    },
+  };
+  undo.push({
+    label: "Disable Ghost",
+    devices: [{ device_id: "ghost_1", name_by_user: "旧开关", area_id: "study", labels: [], disabled_by: null }],
+    entities: [],
+    exposes: [],
+  });
+  await undo.undoLast(mockHass, true);
+  assert.equal(calls[0].disabled_by, null);
+  assert.equal(calls[0].area_id, "study");
+
+  // YAML ledger compatibility (name_zh + room_slug)
+  const diff = computeYamlDiff({
+    parsedDevices: [
+      {
+        device_id: "d1",
+        name_zh: "书房墙壁开关",
+        room_slug: "study",
+        entities: [{ entity_id: "event.d1_left", name_zh: "左键", labels: ["wireless_ctrl"] }],
+      },
+    ],
+    devices: [{ id: "d1", name_by_user: "Old Name", area_id: null, labels: [] }],
+    entities: [{ entity_id: "event.d1_left", device_id: "d1", name: null, labels: [], aliases: [], hidden_by: null }],
+    areas: [{ area_id: "study", name: "书房" }],
+    labels: [{ label_id: "wireless_ctrl", name: "无线控制" }],
+    exposedMap: {},
+    exposeApiSupported: true,
+  });
+  assert.equal(diff.diffs.length, 1);
+  assert.equal(diff.diffs[0].devicePatch.name_by_user, "书房墙壁开关");
+  assert.equal(diff.diffs[0].devicePatch.area_id, "study");
+  assert.equal(diff.diffs[0].entityPatches[0].name, "左键");
+});
+
+test("Matter button events, water_heater, humidifier formatting, and enriched AI prompt work properly", () => {
+  assert.equal(formatEventType("initial_press", "zh"), "按下（单击）");
+  assert.equal(formatEventType("short_release", "zh"), "短按松开");
+  assert.equal(formatEventType("multi_press_2", "zh"), "双击");
+  assert.equal(formatEventType("multi_press_3", "zh"), "三击");
+  assert.equal(formatEventType("multi_press_3", "en"), "multi press 3");
+
+  const wh = formatEntityState({
+    domain: "water_heater",
+    state: "gas",
+    attributes: { temperature: 45 },
+    lang: "zh",
+  });
+  assert.equal(wh.text, "加热 45°C");
+  assert.equal(wh.iconName, "flame");
+
+  const hum = formatEntityState({
+    domain: "humidifier",
+    state: "on",
+    attributes: { humidity: 55 },
+    lang: "zh",
+  });
+  assert.equal(hum.text, "运行中 55%");
+
+  const prompt = buildAiPrompt({
+    devicesPayload: [
+      {
+        device_id: "d1",
+        current_name: "Wall Switch D1",
+        area_name: "书房",
+        device_role: "双键开关",
+        room_siblings: ["书房吸顶灯"],
+        entities: [{ entity_id: "light.d1_1", is_relay: true }],
+      },
+    ],
+    areas: [{ area_id: "study", name: "书房" }],
+    labels: [{ label_id: "always_on_guard", name: "常供电勿关" }],
+    lang: "zh",
+  });
+  assert.ok(prompt.includes("is_relay"));
+  assert.ok(prompt.includes("room_siblings"));
 });

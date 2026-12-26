@@ -61,13 +61,15 @@ export class UndoManager {
 
     // 1. Restore device records
     for (const d of tx.devices) {
-      await hass.callWS({
+      const payload = {
         type: "config/device_registry/update",
         device_id: d.device_id,
-        name_by_user: d.name_by_user ?? null,
-        area_id: d.area_id ?? null,
-        labels: Array.isArray(d.labels) ? d.labels : [],
-      });
+      };
+      if ("name_by_user" in d) payload.name_by_user = d.name_by_user ?? null;
+      if ("area_id" in d) payload.area_id = d.area_id ?? null;
+      if ("labels" in d) payload.labels = Array.isArray(d.labels) ? d.labels : [];
+      if ("disabled_by" in d) payload.disabled_by = d.disabled_by ?? null;
+      await hass.callWS(payload);
     }
 
     // 2. Restore entity records (including reversing any entity_id rename)

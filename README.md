@@ -15,24 +15,23 @@ No external Docker containers, no Long-Lived Access Tokens, no `configuration.ya
 
 - **100% Native & Generic**: Reads and writes your live Home Assistant registries (`Floor`, `Area`, `Label`, `Device`, `Entity`, `ConfigEntry`, and `Assist Exposure`) directly over WebSocket. Zero hardcoded rooms, labels, or integrations.
 - **Hybrid Intelligence (Zero-Token Local Engine + Opt-in HA AI Polish)**:
-  - **Local Smart Pre-fill**: Automatically infers device categories, learns per-model naming & label habits (`PatternMemory`), auto-increments room numbers (`Living Room Spot 1 → 2 → 3`), generates clean ASCII `entity_id` slugs (with built-in dictionary + Chinese pinyin fallback), suggests spoken aliases and Assist defaults — always with 1-tap **Revert**.
-  - **Optional On-Demand AI Polish (`✨ AI Suggest` / `✨ Batch AI Polish`)**: Pure-frontend discovery of your existing HA Conversation/LLM Agents (OpenAI, Gemini, Anthropic, Ollama, etc.) via `conversation.process`. Every AI suggestion is shown in a **before/after Diff preview** before anything is applied.
-- **Room Walk Mode, Batch Workbench & Layered Editor**:
-  - **Room Walk Mode**: Pin your current room in the top bar; opening unorganized devices or Live Catch triggers automatically assigns that room and increments sequence numbers.
-  - **Multi-Select Batch Dock**: Select individual cards, groups, or all visible devices to batch-assign areas, add/remove labels, toggle Assist exposure, hide Identify buttons, or run Batch AI Polish.
-  - **Layered Focused Editor**: Single-primary unorganized devices open in a clean compact view (Area, Name, Labels, Assist) with 1-tap expand for advanced entity settings (`entity_id`, aliases, hidden, disabled entities).
-- **Rapid Walk-Around Hardware Identification + Safety Guard**:
-  - **Lights**: `[⚡ Flash 3s]` turns on/blinks a light and restores original state & brightness, with **`[⚡ Save & Flash Next]`** combo workflow.
-  - **Covers**: `[🪟 Jog]` nudges curtain position by ±15% and restores after 4 seconds.
-  - **Identify Buttons**: `[🔔 Identify]` triggers non-destructive `button.press` (and auto-hides on save).
-  - **Switches**: `[⚠️ Test 2s]` requires explicit confirmation to prevent cutting power to routers, NAS, hubs, or smart lights.
+  - **Local Smart Pre-fill**: Automatically infers device categories (including Matter wall switches, smart panels, water heaters, and humidifiers), learns per-model naming, spacing (`Spot1` vs `Spot 1`) & label habits (`PatternMemory`), auto-increments room numbers, generates clean collision-free ASCII `entity_id` slugs (with expanded semantic dictionary + Chinese pinyin fallback), suggests spoken aliases and safe Assist defaults (automatically skipping wall-switch relays) — always with 1-tap **Revert**.
+  - **Optional On-Demand AI Polish (`✨ AI Suggest` / `✨ Batch AI Polish`)**: Pure-frontend discovery of your existing HA Conversation/LLM Agents (OpenAI, Gemini, Anthropic, Ollama, etc.) via `conversation.process`, enriched with device role, room siblings, and relay safety flags. Every AI suggestion is shown in a **before/after Diff preview** before anything is applied.
+- **Room Walk Mode, Batch Workbench, Parent-Hub Filter & Multi-Entity Editor**:
+  - **Room Walk Mode & Parent Hub Filter**: Pin your current room in the top bar; filter by parent hub/bridge (`via_device_id`), integration, or model, and sort by setup status, unassigned-first, or name.
+  - **Multi-Select Batch Dock**: Batch-assign areas, **entity-level safe batch labels** (defaults to primary controllable entities while auto-skipping Always-On protected relays), **sequential Batch Rename** (`{n}` template + optional collision-free `entity_id` sync), toggle Assist exposure, hide Identify buttons, or run Batch AI Polish.
+  - **Layered Focused Editor + Multi-Entity Workbench**: Single-primary devices open in compact mode; complex appliances (>6 entities) unlock domain filter pills, live entity search, and 1-click **Hide Non-Core**; event entities offer 1-tap **Left / Center / Right / Single** key presets; cross-room name prefixes show a 1-click prefix swap bar; stale ghost devices can be disabled in-place (undoable).
+- **Rapid Walk-Around Hardware Identification + Matter Wall-Switch Guard**:
+  - **Lights**: `[⚡ Flash 3s]` turns on/blinks a light and restores state & brightness, **`[📌 Hold ON]`** pins a light on while you locate it (auto-restores on save, skip, or close), plus **`[⏭ Skip & Flash Next]`** and **`[⚡ Save & Flash Next]`**.
+  - **Wall Switches & Matter Panels (D1 / S1)**: Detects `onoff`-only `light.*` relays on Matter switches/panels — replaces blind flashing with confirmed **`[⚠️ Test]`**, **`🛡️ Protect All Relays`** (hide + Assist OFF + Always-On Guard + strip Auto-Off), and live physical-press channel highlighting (including Matter `initial_press` / `multi_press_*` events).
+  - **Covers & Identify Buttons**: Covers jog ±15% and restore; Identify buttons trigger non-destructive `button.press` and auto-hide on save.
   - **Live Event Catcher (`📡 Live Catch`)**: Subscribes to `state_changed` — press a wireless button, flip a cube, or trigger a sensor to pin it to the top.
-- **Smart Health Audit, Session Undo & Full Area/Label Management**:
-  - **Smart Audit**: Scans for 6 actionable issues (risky/diagnostic entities exposed to Assist, unhidden Identify buttons, redundant generic entity names, duplicate device names, low battery `<20%`, offline devices) with **1-click Auto-Fix**.
-  - **Session Undo (20 steps)**: Every single save, batch edit, audit fix, or YAML import can be cleanly reverted in 1 click (including reversed `entity_id` renames).
-  - **Area/Floor Grouping & In-Panel Management**: Group by Area/Floor or Model; create, edit (including Floor assignment), and safely delete Areas & Labels right inside the panel.
+- **9-Point Smart Health Audit, Session Undo & Full Area/Floor/Sensor Management**:
+  - **Smart Audit (9 Checks)**: Scans for always-on relay protection conflicts, risky Assist exposures, cross-area name prefix mismatches, unhidden Identify buttons, redundant generic entity names, duplicate device names, low battery (`<20%`), and offline/stale-unknown ghost devices — with **1-click Auto-Fix** for safe rules.
+  - **Session Undo (20 steps)**: Every single save, device disable, batch edit/rename, audit fix, or YAML import can be cleanly reverted in 1 click (including reversed `entity_id` renames and re-enabling disabled devices).
+  - **Area/Floor/Sensor Management**: Group by Area/Floor or Model; create, edit (including Floor and default Temperature/Humidity sensors), and safely delete Areas & Labels right inside the panel.
 - **YAML Bidirectional Sync (Export & Import Diff)**:
-  - Export standard `devices.yaml` for Git version control, or paste/upload a `devices.yaml` to preview field-level Diffs and selectively write back to HA (with `entity_id` renames unchecked by default for safety).
+  - Export standard `devices.yaml` for Git version control, or paste/upload a `devices.yaml` (supporting both standard exports and `name_zh`/`room_slug` ledgers) to preview field-level Diffs and selectively write back to HA (with `entity_id` renames unchecked by default for safety).
 
 ---
 

@@ -6,10 +6,14 @@
 
 import {
   ALWAYS_ON_LABEL_RE,
+  AUTO_OFF_LABEL_RE,
   getDomain,
   isIdentifyEntity,
   isPrimaryControllable,
+  isRelayLikeEntity,
+  isWallSwitchOrPanelDevice,
 } from "./constants.js";
+import { detectAreaNameMismatch } from "./smart-engine.js";
 
 const REDUNDANT_ENTITY_NAME_RE =
   /^(lightbulb|dimmer|wall\s*switch|switch|curtain|blind|light|lamp|outlet|plug)(\s*\d*)?$/i;
@@ -18,9 +22,16 @@ const DIAGNOSTIC_ENTITY_RE =
   /(battery|rssi|lqi|linkquality|signal|voltage|uptime|diagnostic|identify|电量|信号)/i;
 
 /**
- * Run all 6 audit checks on the provided scoped devices.
+ * Run all 9 audit checks on the provided scoped devices.
  */
-export function runSmartAudit({ devices, entities, states = {}, exposedMap = {}, exposeApiSupported = true }) {
+export function runSmartAudit({
+  devices,
+  entities,
+  areas = [],
+  states = {},
+  exposedMap = {},
+  exposeApiSupported = true,
+}) {
   const entitiesByDevice = new Map();
   for (const e of entities || []) {
     if (!e.device_id) continue;
@@ -28,6 +39,7 @@ export function runSmartAudit({ devices, entities, states = {}, exposedMap = {},
     entitiesByDevice.get(e.device_id).push(e);
   }
 
+  const areaById = new Map((areas || []).map((a) => [a.area_id, a]));
   const visibleIds = new Set((devices || []).map((d) => d.id));
 
   // 1. Unhidden Identify buttons
@@ -38,10 +50,14 @@ export function runSmartAudit({ devices, entities, states = {}, exposedMap = {},
   const riskyAssist = [];
   // 4. Redundant generic entity names on single-primary devices
   const redundantNames = [];
-  // 5. Offline / unavailable devices
+  // 5. Offline / unavailable / stale unknown devices
   const offlineDevices = [];
   // 6. Low battery (<20%) devices
   const lowBatteryDevices = [];
+  // 7. Unprotected or conflicting always-on relays (wall switches / panels / multi-entity devices)
+  const unprotectedRelays = [];
+  // 8. Cross-area device name prefix mismatches
+  const areaMismatches = [];
 
   for (const dev of devices || []) {
     const devName = (dev.name_by_user || dev.name || "").trim();
@@ -51,8 +67,23 @@ export function runSmartAudit({ devices, entities, states = {}, exposedMap = {},
       nameBuckets.get(key).push(dev);
     }
 
+    const devArea = dev.area_id ? areaById.get(dev.area_id) : null;
+    if (devArea && devName && areas.length > 0) {
+      const mismatch = detectAreaNameMismatch(devName, devArea.name, areas);
+      if (mismatch) {
+        areaMismatches.push({
+          deviceId: dev.id,
+          deviceName: devName,
+          areaName: devArea.name,
+          matchedAreaName: mismatch.matchedAreaName,
+        });
+      }
+    }
+
     const devEnts = (entitiesByDevice.get(dev.id) || []).filter((e) => !e.disabled_by);
     const primaries = devEnts.filter((e) => isPrimaryControllable(e, states));
+    const isWallSwitch = isWallSwitchOrPanelDevice(dev, devEnts, states);
+    const devHasAutoOff = (dev.labels || []).some((lid) => AUTO_OFF_LABEL_RE.test(lid));
 
     // Check Identify buttons
     for (const e of devEnts) {
@@ -61,6 +92,25 @@ export function runSmartAudit({ devices, entities, states = {}, exposedMap = {},
           deviceId: dev.id,
           deviceName: devName || dev.id,
           entityId: e.entity_id,
+        });
+      }
+    }
+
+    // Check always-on relay protection conflicts (including Matter light.* relays)
+    for (const e of devEnts) {
+      if (!isRelayLikeEntity(e, dev, devEnts, states)) continue;
+      const entLabels = e.labels || [];
+      const allLabels = [...(dev.labels || []), ...entLabels];
+      const hasAlwaysOn = allLabels.some((lid) => ALWAYS_ON_LABEL_RE.test(lid));
+      const hasAutoOff = allLabels.some((lid) => AUTO_OFF_LABEL_RE.test(lid));
+
+      if (hasAlwaysOn && (hasAutoOff || (isWallSwitch && !e.hidden_by))) {
+        unprotectedRelays.push({
+          deviceId: dev.id,
+          deviceName: devName || dev.id,
+          entityId: e.entity_id,
+          reason: hasAutoOff ? (devHasAutoOff ? "device_auto_off_conflict" : "auto_off_conflict") : "unhidden_relay",
+          devHasAutoOff,
         });
       }
     }
@@ -104,14 +154,24 @@ export function runSmartAudit({ devices, entities, states = {}, exposedMap = {},
       }
     }
 
-    // Check offline (all primary controllable entities with known state are unavailable)
+    // Check offline (all primary controllable entities unavailable, OR stateful switches/lights all unknown)
     const primaryStates = primaries
-      .map((e) => states?.[e.entity_id]?.state)
-      .filter((s) => typeof s === "string");
-    if (primaryStates.length > 0 && primaryStates.every((s) => s === "unavailable")) {
+      .map((e) => ({ domain: getDomain(e.entity_id), state: states?.[e.entity_id]?.state }))
+      .filter((x) => typeof x.state === "string");
+    const allUnavailable =
+      primaryStates.length > 0 && primaryStates.every((x) => x.state === "unavailable");
+    const statefulPrimaries = primaryStates.filter((x) =>
+      ["switch", "light", "cover", "climate", "water_heater"].includes(x.domain)
+    );
+    const allStaleUnknown =
+      statefulPrimaries.length > 0 &&
+      statefulPrimaries.length === primaryStates.length &&
+      statefulPrimaries.every((x) => x.state === "unknown");
+    if (allUnavailable || allStaleUnknown) {
       offlineDevices.push({
         deviceId: dev.id,
         deviceName: devName || dev.id,
+        staleUnknown: allStaleUnknown,
       });
     }
 
@@ -155,10 +215,22 @@ export function runSmartAudit({ devices, entities, states = {}, exposedMap = {},
 
   const categories = [
     {
+      id: "unprotected_relay",
+      severity: "high",
+      autoFixable: true,
+      items: unprotectedRelays,
+    },
+    {
       id: "risky_assist",
       severity: "high",
       autoFixable: true,
       items: riskyAssist,
+    },
+    {
+      id: "area_mismatch",
+      severity: "medium",
+      autoFixable: false,
+      items: areaMismatches,
     },
     {
       id: "unhidden_identify",

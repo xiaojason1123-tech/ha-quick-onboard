@@ -1,7 +1,7 @@
 """Constants for the Quick Onboard integration."""
 
 DOMAIN = "quick_onboard"
-VERSION = "0.2.3"
+VERSION = "0.3.0"
 
 FRONTEND_URL_PATH = "quick-onboard"
 STATIC_URL_PATH = "/quick_onboard_static"
